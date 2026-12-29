@@ -1,8 +1,12 @@
 # Agent Usage Desk (Rust)
 
-本机 AI 编程代理（Codex / Antigravity）用量与费用监控桌面看板，使用 Rust 重构后端与增量索引，并配备**五套纯 CSS/SVG 原创多主题界面**（无任何外部网络请求、无第三方插画版权素材）。
+> **Unofficial Rust port of [shushuyang231/agent-usage-desk](https://github.com/shushuyang231/agent-usage-desk)**
+>
+> 本项目是 [`shushuyang231/agent-usage-desk`](https://github.com/shushuyang231/agent-usage-desk) 的**非官方 Rust 移植与衍生版本**（遵循 `MITNC-1.0` 协议，见 [LICENSE](LICENSE)）。Codex/Antigravity 日志解析与去重思路、增量 SQLite 缓存结构、基础价格表与本地回环安全模型均源自并致敬原作者；Antigravity Protobuf 协议适配自 [`ccusage v20.0.51`](https://github.com/ccusage/ccusage/tree/v20.0.51/rust/adapters/antigravity)（MIT）。
+>
+> 本仓库前端界面（HTML / CSS / JS / SVG / 图标与五套主题）均为独立原创实现，**不包含**上游的任何前端代码、第三方插画素材或预编译二进制文件。
 
-> 协议说明：核心数据读取与计价逻辑参考并衍生自 [shushuyang231/agent-usage-desk](https://github.com/shushuyang231/agent-usage-desk)（`MITNC-1.0`），Antigravity Protobuf 协议适配自 `ccusage v20.0.51`（MIT）。全部前端界面（HTML / CSS / JS / SVG / 图标）均为原创实现。
+本机 AI 编程代理（Codex / Antigravity）用量与费用监控桌面看板，使用 Rust 重构后端与增量索引，并配备**五套纯 CSS/SVG 原创多主题界面**（无任何外部网络请求）。
 
 ## 特性
 - **完整模型覆盖与计价**（核对日期 `2026-12-29`）：
