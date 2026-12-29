@@ -4,41 +4,26 @@ const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const THEMES = [
-  {
-    id: "obsidian", name: "曜石", tag: "深色", desc: "石墨雾面 · 琥珀与冰青遥测",
-    bg: "#0b0e13", card: "#131821", bar: "#252e3d", a: "#f5a524", b: "#38bdf8", c: "#34d399", hint: "starlight",
-  },
-  {
-    id: "paper", name: "宣纸", tag: "浅色", desc: "暖纸编辑 · 陶土与松石书刊",
-    bg: "#f4efe5", card: "#fffdf8", bar: "#dfd6c6", a: "#c2410c", b: "#0f766e", c: "#3f7d58", hint: "classic",
-  },
-  {
-    id: "phosphor", name: "荧幕", tag: "深色", desc: "终端扫描 · 荧光绿与琥珀",
-    bg: "#070b08", card: "#0d140f", bar: "#1e3326", a: "#fbbf24", b: "#34d399", c: "#22d3ee", hint: "garden",
-  },
-  {
-    id: "cobalt", name: "蓝图", tag: "浅色", desc: "工程网格 · 钴蓝与靛紫",
-    bg: "#ebf0f7", card: "#ffffff", bar: "#d0dbec", a: "#1d4ed8", b: "#7c3aed", c: "#0d9488", hint: "classic",
-  },
-  {
-    id: "aurora", name: "极夜", tag: "深色", desc: "柔和暮光 · 薄荷与珊瑚雾",
-    bg: "#0c1220", card: "#172036", bar: "#2d3a58", a: "#fb7185", b: "#2dd4bf", c: "#60a5fa", hint: "starlight",
-  },
+  { id: "obsidian", name: "炭黑", tag: "深色", desc: "钢蓝单色强调", bg: "#0c0d0f", card: "#141518", accent: "#5b8def", muted: "#4c5360", hint: "starlight" },
+  { id: "paper", name: "纸白", tag: "浅色", desc: "暖灰底与松青", bg: "#f4f2ee", card: "#fcfbf9", accent: "#2f6f65", muted: "#b8b3a8", hint: "classic" },
+  { id: "phosphor", name: "墨绿", tag: "深色", desc: "低饱和暗绿", bg: "#0c0e0d", card: "#131614", accent: "#4aa87a", muted: "#4b544e", hint: "garden" },
+  { id: "cobalt", name: "石蓝", tag: "浅色", desc: "冷灰底与钴蓝", bg: "#eff1f4", card: "#ffffff", accent: "#2563eb", muted: "#b5bcc8", hint: "classic" },
+  { id: "aurora", name: "青灰", tag: "深色", desc: "灰蓝低对比", bg: "#0f1115", card: "#161920", accent: "#7aa2c9", muted: "#4b5260", hint: "starlight" },
 ];
 const THEME_MAP = Object.fromEntries(THEMES.map((t) => [t.id, t]));
 
 const TAB = {
-  overview: ["模型明细", "模型", "同一模型的思考档位与路由变体已合并"],
-  models: ["模型明细", "模型", "点击模型行可筛选该模型的趋势与明细"],
-  projects: ["项目明细", "项目", "点击项目行可聚焦该项目的用量分布"],
-  sessions: ["会话明细", "会话", "点击会话行可查看单会话的用量曲线"],
+  overview: ["模型明细", "模型", "按基础模型合并思考档位"],
+  models: ["模型明细", "模型", "点击行可筛选"],
+  projects: ["项目明细", "项目", "点击行可筛选"],
+  sessions: ["会话明细", "会话", "点击行可筛选"],
 };
 const SOURCES = { codex: "Codex", agy: "Antigravity" };
 const COL = {
   day: 0, source: 1, model: 2, project: 3, session: 4, fresh: 5, cache: 6,
   write: 7, output: 8, reasoning: 9, cost: 10, unpriced: 11, calls: 12, approximate: 13, charges: 14,
 };
-const DONUT_COLORS = ["var(--fresh)", "var(--cache)", "var(--output)", "var(--write)", "#94a3b8"];
+const DONUT_COLORS = ["var(--seg-1)", "var(--seg-2)", "var(--seg-3)", "var(--seg-4)", "var(--seg-5)"];
 
 const root = document.documentElement;
 const chartColors = {};
@@ -92,6 +77,12 @@ function svgEl(tag, attrs = {}) {
   const node = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   return node;
+}
+
+function makeIcon(paths) {
+  const svg = svgEl("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+  for (const d of paths) svg.append(svgEl("path", { d }));
+  return svg;
 }
 
 function formatDate(d) {
@@ -195,7 +186,10 @@ function syncControls() {
 
   const sessBtn = $("session-filter");
   sessBtn.hidden = !state.session;
-  sessBtn.textContent = state.session ? "× " + sessionName(state.session).slice(0, 28) : "";
+  sessBtn.replaceChildren();
+  if (state.session) {
+    sessBtn.append(makeIcon(["M18 6L6 18", "M6 6l12 12"]), el("span", sessionName(state.session).slice(0, 26)));
+  }
 
   for (const btn of document.querySelectorAll("[data-tab]")) {
     const active = btn.dataset.tab === state.tab;
@@ -270,10 +264,10 @@ function render() {
   for (const id of Object.keys(SOURCES)) {
     $("legend-" + id).hidden = state.source !== "all" && state.source !== id;
   }
-  $("trend-heading").textContent = state.metric === "cost" ? "每日费用估算" : "每日用量";
+  $("trend-heading").textContent = state.metric === "cost" ? "每日费用" : "每日用量";
   $("chart-caption").textContent = start <= end
-    ? start + " 至 " + end + (state.metric === "cost" ? " · 仅统计已定价部分" : "")
-    : "日期范围无效";
+    ? start + " – " + end + (state.metric === "cost" ? " · 已定价部分" : "")
+    : "日期无效";
   prepareChart(rows, start, end);
 
   for (const item of groups.values()) {
@@ -286,7 +280,7 @@ function render() {
 function renderKPIs(totals, sessions, dates) {
   const ready = !!state.snapshot;
   $("total-tokens").textContent = ready ? fmtCompact(totals.tokens) : "—";
-  $("tokens-info").textContent = totals.tokens ? fmtInt(totals.tokens) + " tok" : "—";
+  $("tokens-info").textContent = totals.tokens ? fmtInt(totals.tokens) : "—";
 
   const segs = $("token-stack").children;
   const denom = totals.tokens || 1;
@@ -306,25 +300,25 @@ function renderKPIs(totals, sessions, dates) {
   const cov = totals.tokens ? (totals.tokens - totals.unpriced) / totals.tokens : 0;
   $("coverage-bar").style.width = (cov * 100).toFixed(1) + "%";
   $("coverage").textContent = totals.tokens
-    ? "价格覆盖 " + fmtPct(cov) + (totals.unpriced ? " · 缺价 " + fmtCompact(totals.unpriced) : "")
-    : "当前范围无用量";
+    ? "覆盖 " + fmtPct(cov) + (totals.unpriced ? " · 缺价 " + fmtCompact(totals.unpriced) : "")
+    : "无记录";
 
   const input = totals.fresh + totals.cache + totals.write;
   const rate = input ? totals.cache / input : 0;
   $("cache-rate").textContent = input ? fmtPct(rate) : "—";
-  $("cache-info").textContent = input ? fmtCompact(totals.cache) + " / " + fmtCompact(input) : "无输入记录";
-  const circumference = 2 * Math.PI * 25;
-  $("cache-ring").setAttribute("stroke-dashoffset", String(circumference * (1 - rate)));
+  $("cache-info").textContent = input ? fmtCompact(totals.cache) + " / " + fmtCompact(input) : "—";
+  const circ = 2 * Math.PI * 25;
+  $("cache-ring").setAttribute("stroke-dashoffset", String(circ * (1 - rate)));
 
   $("sessions-count").textContent = ready ? fmtInt(sessions.size) : "—";
-  $("calls-count").textContent = totals.calls ? fmtInt(totals.calls) + " 次调用" : "—";
-  $("days-count").textContent = ready ? dates.size + " 个活跃日" : "—";
-  $("avg-session").textContent = sessions.size ? "均 " + fmtCompact(Math.round(totals.tokens / sessions.size)) : "";
+  $("calls-count").textContent = totals.calls ? fmtInt(totals.calls) + " calls" : "—";
+  $("days-count").textContent = ready ? dates.size + " 天" : "—";
+  $("avg-session").textContent = sessions.size ? "avg " + fmtCompact(Math.round(totals.tokens / sessions.size)) : "";
 
   const checked = state.snapshot?.pricing?.checkedAt;
   const ovCount = Object.keys(state.overrides || {}).length;
   $("pricing-checked").textContent = checked
-    ? "价格表核对 " + checked + (ovCount ? " · 自定义覆盖 " + ovCount + " 项" : "")
+    ? "pricing " + checked + (ovCount ? " · " + ovCount + " override" : "")
     : "";
 }
 
@@ -333,24 +327,24 @@ function renderDistribution(platforms, modelTotals, totals) {
   let entries;
   if (showModels) {
     $("dist-title").textContent = "模型分布";
-    $("dist-sub").textContent = SOURCES[state.source] + " · Top 5";
+    $("dist-sub").textContent = SOURCES[state.source];
     const sorted = [...modelTotals.entries()].sort((a, b) => b[1] - a[1]);
     entries = sorted.slice(0, 4).map(([name, val], i) => ({ name, val, color: DONUT_COLORS[i] }));
     const rest = sorted.slice(4).reduce((acc, [, v]) => acc + v, 0);
-    if (rest > 0) entries.push({ name: "其他模型", val: rest, color: DONUT_COLORS[4] });
+    if (rest > 0) entries.push({ name: "其他", val: rest, color: DONUT_COLORS[4] });
   } else {
     $("dist-title").textContent = "来源分布";
-    $("dist-sub").textContent = "按总 Token 占比";
+    $("dist-sub").textContent = "按总 Token";
     entries = [
-      { name: "Codex", val: platforms.codex.tokens, color: "var(--codex)" },
-      { name: "Antigravity", val: platforms.agy.tokens, color: "var(--agy)" },
+      { name: "Codex", val: platforms.codex.tokens, color: "var(--series-1)" },
+      { name: "Antigravity", val: platforms.agy.tokens, color: "var(--series-2)" },
     ];
   }
 
   const svg = $("donut-svg");
   const list = $("source-composition");
   svg.replaceChildren();
-  const radius = 46;
+  const radius = 50;
   const circ = 2 * Math.PI * radius;
   const sum = totals.tokens || 0;
   svg.append(svgEl("circle", { cx: 60, cy: 60, r: radius, stroke: "var(--surface-2)" }));
@@ -364,7 +358,7 @@ function renderDistribution(platforms, modelTotals, totals) {
       svg.append(svgEl("circle", {
         cx: 60, cy: 60, r: radius,
         stroke: item.color,
-        "stroke-dasharray": `${Math.max(0, dash - 1.5)} ${circ}`,
+        "stroke-dasharray": `${Math.max(0, dash - 2)} ${circ}`,
         "stroke-dashoffset": String(-offset),
       }));
       offset += dash;
@@ -372,7 +366,7 @@ function renderDistribution(platforms, modelTotals, totals) {
     const row = el("div", "", "dist-row");
     const head = el("div", "", "dist-row-head");
     const nameWrap = el("span", "", "dist-name");
-    const dot = el("i", "", "dot");
+    const dot = el("i", "", "swatch");
     dot.style.background = item.color;
     nameWrap.append(dot, el("span", item.name));
     nameWrap.title = item.name;
@@ -394,52 +388,51 @@ function renderDistribution(platforms, modelTotals, totals) {
 
 function renderHealth() {
   const attempt = state.progress?.error ? state.progress.sources : null;
-  const cards = [];
+  const items = [];
   for (const [id, name] of Object.entries(SOURCES)) {
     const scan = attempt?.[id] || state.snapshot?.sources?.[id];
-    const card = el("div", "", "health-card");
-    const top = el("div", "", "health-card-top");
+    const card = el("div", "", "health-item");
+    const top = el("div", "", "health-top");
     top.append(el("strong", name));
-    let badgeText = "待扫描";
-    let badgeCls = "health-badge";
-    let meta = "—";
+    let badge = "—";
+    let cls = "health-count";
+    let meta = "待扫描";
     if (scan) {
       if (scan.state === "missing") {
-        badgeText = "未找到";
-        badgeCls += " warn";
-        meta = "目录不存在";
+        badge = "缺目录";
+        cls += " warn";
+        meta = "—";
       } else if (scan.state === "unreadable") {
-        badgeText = "不可读";
-        badgeCls += " err";
-        meta = "目录权限异常";
+        badge = "不可读";
+        cls += " warn";
+        meta = "权限受限";
       } else {
-        badgeText = scan.errors ? scan.errors + " 错误" : scan.read + "/" + scan.files + " 文件";
-        if (scan.errors) badgeCls += " warn";
-        meta = scan.scannedAt ? "扫描 " + dtFmt.format(new Date(scan.scannedAt)) : "就绪";
-        if (scan.retained) meta += " · 保留旧 " + scan.retained;
+        badge = scan.errors ? `${scan.errors} err` : `${scan.read}/${scan.files}`;
+        if (scan.errors) cls += " warn";
+        meta = scan.scannedAt ? dtFmt.format(new Date(scan.scannedAt)) : "—";
+        if (scan.retained) meta += ` · 沿用 ${scan.retained}`;
       }
     }
-    top.append(el("span", badgeText, badgeCls));
+    top.append(el("span", badge, cls));
     card.append(top, el("span", meta, "health-meta"));
-    cards.push(card);
+    items.push(card);
   }
-  $("source-health").replaceChildren(...cards);
+  $("source-health").replaceChildren(...items);
 }
 
 function renderNotice(totals, start, end, missingModels) {
   const msgs = [];
-  if (start > end) msgs.push("开始日期晚于结束日期，请调整筛选范围。");
+  if (start > end) msgs.push("起始日期晚于结束日期");
   const names = [...missingModels].sort();
   if (totals.unpriced > 0) {
-    const extra = names.length > 3 ? " 等 " + names.length + " 个模型" : "";
-    msgs.push(fmtCompact(totals.unpriced) + " tokens 缺价（" + names.slice(0, 3).join("、") + extra + "），可在右上角自定义单价。");
+    const extra = names.length > 3 ? " 等 " + names.length + " 项" : "";
+    msgs.push("缺价：" + fmtCompact(totals.unpriced) + " tokens（" + names.slice(0, 3).join(", ") + extra + "）");
   }
   if (totals.approximate > 0) {
-    msgs.push(fmtCompact(totals.approximate) + " tokens 的日期使用会话或文件时间估算。");
+    msgs.push("约 " + fmtCompact(totals.approximate) + " tokens 使用文件时间");
   }
-  const banner = $("notice");
-  banner.textContent = msgs.join(" ");
-  banner.hidden = msgs.length === 0;
+  $("notice-text").textContent = msgs.join(" · ");
+  $("notice").hidden = msgs.length === 0;
 }
 
 function summaryList() {
@@ -473,7 +466,7 @@ function renderTable() {
   body.replaceChildren();
   if (!items.length) {
     const tr = el("tr");
-    const td = el("td", state.running && !state.snapshot ? "正在建立本机索引…" : "当前筛选范围内没有匹配的用量。", "empty-cell");
+    const td = el("td", state.running && !state.snapshot ? "索引建立中…" : "无匹配记录", "empty-cell");
     td.colSpan = 7;
     tr.append(td);
     body.append(tr);
@@ -497,19 +490,18 @@ function renderTable() {
       state.page = 0;
       render();
     });
-    const srcText = [...item.sources].map((s) => SOURCES[s]).join(" · ");
+    const srcText = [...item.sources].map((s) => SOURCES[s]).join(" / ");
     const subText = state.tab === "sessions"
-      ? [srcText, [...item.projects].map(projectName).join(" / "), [...item.models].join(" / ")].join(" · ")
-      : srcText + " · " + fmtInt(item.calls) + " 次调用";
+      ? [srcText, [...item.projects].map(projectName).join(" / "), [...item.models].join(", ")].join(" · ")
+      : `${srcText} · ${fmtInt(item.calls)} calls`;
     const sub = el("span", subText, "entity-sub");
     sub.title = subText;
     wrap.append(btn, sub);
     tdEntity.append(wrap);
     tr.append(tdEntity);
 
-    // Total tokens with subtle micro-bar
     const tdTok = el("td", "", "num");
-    const tokWrap = el("div", "", "token-cell-wrap");
+    const tokWrap = el("div", "", "tok-wrap");
     tokWrap.append(el("span", fmtInt(item.tokens)));
     const bar = el("div", "", "row-bar");
     const fill = el("i");
@@ -521,17 +513,17 @@ function renderTable() {
 
     const tdFresh = el("td", fmtInt(item.fresh), "num");
     const tdCache = el("td", fmtInt(item.cache), "num");
-    if (item.write) tdCache.title = "另有缓存写入 " + fmtInt(item.write) + " tokens";
+    if (item.write) tdCache.title = "缓存写 " + fmtInt(item.write);
     const tdOut = el("td", fmtInt(item.output), "num");
-    if (item.reasoning) tdOut.title = "其中推理 " + fmtInt(item.reasoning) + " tokens";
+    if (item.reasoning) tdOut.title = "推理 " + fmtInt(item.reasoning);
     tr.append(tdFresh, tdCache, tdOut);
 
     const tdCost = el("td", "", "num");
-    const costBtn = el("button", costLabel(item), "cost-pill" + (item.unpriced ? " partial" : ""));
+    const costBtn = el("button", costLabel(item), "cost-link" + (item.unpriced ? " partial" : ""));
     costBtn.type = "button";
     costBtn.setAttribute("aria-haspopup", "dialog");
     costBtn.setAttribute("aria-controls", "cost-dialog");
-    if (item.unpriced) costBtn.title = fmtInt(item.unpriced) + " tokens 缺价";
+    if (item.unpriced) costBtn.title = "缺价 " + fmtInt(item.unpriced);
     costBtn.addEventListener("click", () => openCost(costBtn, item));
     tdCost.append(costBtn);
     tr.append(tdCost, el("td", item.latest, "num"));
@@ -541,7 +533,7 @@ function renderTable() {
   body.append(frag);
 }
 
-/* Trend Canvas Chart */
+/* Refined Telemetry Canvas Chart */
 function prepareChart(rows, start, end) {
   state.focus = -1;
   $("chart-tip").hidden = true;
@@ -562,14 +554,26 @@ function prepareChart(rows, start, end) {
   }
   state.chart = [...map.values()];
   if (weekly) {
-    $("trend-heading").textContent = state.metric === "cost" ? "每周费用估算" : "每周用量";
-    $("chart-caption").textContent += " · 按周一分组";
+    $("trend-heading").textContent = state.metric === "cost" ? "每周费用" : "每周用量";
+    $("chart-caption").textContent += " · 周一分组";
   }
   drawChart();
 }
 
 function chartBounds(w, h) {
-  return { top: 14, left: 58, bottom: h - 28, right: w - 12 };
+  return { top: 16, left: 54, bottom: h - 26, right: w - 12 };
+}
+
+function drawSmoothCurve(ctx, pts) {
+  if (pts.length < 2) return;
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const xc = (pts[i].x + pts[i + 1].x) / 2;
+    const yc = (pts[i].y + pts[i + 1].y) / 2;
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc);
+  }
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last.x, last.y);
 }
 
 function drawChart() {
@@ -590,15 +594,15 @@ function drawChart() {
   const field = state.metric;
   const sums = series.map((pt) => pt.codex[field] + pt.agy[field]);
   const maxVal = Math.max(0, ...sums);
-  const uiFont = getComputedStyle(root).getPropertyValue("--font-mono").trim() || "Consolas, monospace";
+  const monoFont = getComputedStyle(root).getPropertyValue("--font-mono").trim() || "Consolas, monospace";
 
   if (!maxVal) {
-    ctx.fillStyle = chartColors["chart-axis"] || "#888";
+    ctx.fillStyle = chartColors["chart-axis"] || "#767d88";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = "12.5px " + uiFont;
+    ctx.font = "12px " + monoFont;
     ctx.fillText(
-      state.running && !state.snapshot ? "正在扫描本机日志…" : field === "cost" ? "当前范围无可绘制费用" : "当前范围无用量",
+      state.running && !state.snapshot ? "扫描中…" : field === "cost" ? "无可绘制费用" : "无数据",
       width / 2,
       height / 2,
     );
@@ -611,69 +615,122 @@ function drawChart() {
   const span = right - left;
   const stride = span / series.length;
   const y = (v) => bottom - (v / (4 * step)) * (bottom - top);
+  const phys = ph / height;
 
-  if (state.focus >= 0 && state.focus < series.length) {
-    ctx.fillStyle = chartColors["chart-focus"];
-    ctx.fillRect(left + state.focus * stride, top, stride, bottom - top);
-  }
-
-  ctx.font = "11px " + uiFont;
+  // Hairline horizontal dashed gridlines
+  ctx.font = "10.5px " + monoFont;
   ctx.textBaseline = "middle";
   ctx.textAlign = "right";
-  const phys = ph / height;
   for (let i = 0; i <= 4; i++) {
     const val = step * i;
-    const py = y(val);
-    ctx.fillStyle = chartColors[i === 0 ? "chart-base" : "chart-grid"];
-    ctx.fillRect(left, Math.floor(py * phys) / phys, span, 1 / phys);
+    const py = Math.round(y(val) * phys) / phys;
+    ctx.save();
+    ctx.strokeStyle = chartColors[i === 0 ? "chart-base" : "chart-grid"];
+    ctx.lineWidth = 1 / phys;
+    if (i > 0) ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.moveTo(left, py);
+    ctx.lineTo(right, py);
+    ctx.stroke();
+    ctx.restore();
     ctx.fillStyle = chartColors["chart-axis"];
-    ctx.fillText(field === "cost" ? "$" + Number(val.toPrecision(3)) : fmtCompact(Math.round(val)), left - 8, py);
+    ctx.fillText(field === "cost" ? "$" + Number(val.toPrecision(3)) : fmtCompact(Math.round(val)), left - 10, py);
   }
 
-  const maxLabels = Math.max(2, Math.min(series.length, Math.floor(span / 72)));
+  // Hover band + hairline crosshair
+  if (state.focus >= 0 && state.focus < series.length) {
+    const fx = left + state.focus * stride;
+    ctx.fillStyle = chartColors["chart-focus"];
+    ctx.fillRect(fx, top, stride, bottom - top);
+    ctx.save();
+    ctx.strokeStyle = chartColors["chart-crosshair"];
+    ctx.lineWidth = 1 / phys;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(fx + stride * 0.5, top);
+    ctx.lineTo(fx + stride * 0.5, bottom);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Slender stacked bars with crisp subtle separation
+  const maxLabels = Math.max(2, Math.min(series.length, Math.floor(span / 76)));
   const labeled = new Set(Array.from({ length: maxLabels }, (_, i) => Math.round((i * (series.length - 1)) / (maxLabels - 1))));
-  const barW = Math.min(28, Math.max(2, stride * 0.72));
+  const barW = Math.min(14, Math.max(2, stride * 0.52));
 
   ctx.textAlign = "center";
   for (let i = 0; i < series.length; i++) {
     const cx = left + (i + 0.5) * stride;
     let acc = 0;
     const active = Object.keys(SOURCES).filter((id) => series[i][id][field] > 0);
+    const dimmed = state.focus >= 0 && state.focus !== i;
     active.forEach((id, idx) => {
       const v = series[i][id][field];
-      const bh = Math.max(1.5, y(acc) - y(acc + v));
-      const rad = idx === active.length - 1 ? Math.min(3.5, barW / 2, bh / 2) : 0;
-      ctx.fillStyle = chartColors[id];
+      const segGap = idx > 0 ? 1.5 : 0;
+      const bh = Math.max(1.5, y(acc) - y(acc + v) - segGap);
+      const topY = y(acc + v);
+      const rad = idx === active.length - 1 ? Math.min(2, barW / 2, bh / 2) : 0;
+      ctx.save();
+      ctx.globalAlpha = dimmed ? 0.42 : 1;
+      ctx.fillStyle = chartColors[id === "codex" ? "series-1" : "series-2"];
       ctx.beginPath();
-      ctx.roundRect(cx - barW / 2, y(acc) - bh, barW, bh, [rad, rad, 0, 0]);
+      ctx.roundRect(cx - barW / 2, topY, barW, bh, [rad, rad, 0, 0]);
       ctx.fill();
+      ctx.restore();
       acc += v;
     });
     if (labeled.has(i)) {
       ctx.fillStyle = chartColors["chart-axis"];
-      ctx.fillText(series[i].date.slice(5), Math.max(left + 16, Math.min(right - 16, cx)), bottom + 16);
+      ctx.fillText(series[i].date.slice(5), Math.max(left + 16, Math.min(right - 16, cx)), bottom + 15);
     }
   }
 
+  // Smooth hairline moving-average curve + whisper area fill
   if (state.showMA && series.length >= 3) {
     const win = Math.min(7, Math.max(3, Math.floor(series.length / 4)));
-    ctx.strokeStyle = chartColors["chart-ma"];
-    ctx.lineWidth = 1.75;
-    ctx.globalAlpha = 0.85;
-    ctx.beginPath();
+    const pts = [];
     for (let i = 0; i < series.length; i++) {
       let s = 0, cnt = 0;
       for (let j = Math.max(0, i - win + 1); j <= i; j++) {
         s += sums[j];
         cnt++;
       }
-      const cx = left + (i + 0.5) * stride;
-      const cy = y(s / cnt);
-      if (i === 0) ctx.moveTo(cx, cy);
-      else ctx.lineTo(cx, cy);
+      pts.push({ x: left + (i + 0.5) * stride, y: y(s / cnt) });
     }
+    ctx.save();
+    ctx.beginPath();
+    drawSmoothCurve(ctx, pts);
+    ctx.lineTo(pts[pts.length - 1].x, bottom);
+    ctx.lineTo(pts[0].x, bottom);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, top, 0, bottom);
+    grad.addColorStop(0, chartColors["chart-area"]);
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = chartColors["chart-ma"];
+    ctx.lineWidth = 1.4;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    drawSmoothCurve(ctx, pts);
     ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    if (state.focus >= 0 && state.focus < pts.length) {
+      const fp = pts[state.focus];
+      ctx.save();
+      ctx.fillStyle = chartColors["surface"] || "#141518";
+      ctx.strokeStyle = chartColors["chart-ma"];
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(fp.x, fp.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 }
 
@@ -702,7 +759,7 @@ function clearChartFocus() {
   drawChart();
 }
 
-/* Cost Dialog */
+/* Cost Breakdown Modal */
 function buildCostGroups(rows, plans) {
   const map = new Map();
   for (const row of rows) {
@@ -734,14 +791,14 @@ function openCost(opener, item) {
   const scope = item || totals;
   const selected = item ? rows.filter((r) => r[dimensionCol()] === item.id) : rows;
   const pricing = state.snapshot.pricing;
-  const period = start === end ? start : start + " 至 " + end;
-  $("cost-scope").textContent = [item?.name || "当前筛选范围", SOURCES[state.source] || "全部来源", period].join(" · ");
+  const period = start === end ? start : start + " – " + end;
+  $("cost-scope").textContent = [item?.name || "全部", SOURCES[state.source] || "Codex / Antigravity", period].join(" · ");
   $("cost-amount").textContent = scope.unpriced === scope.tokens ? "—" : usdFineFmt.format(scope.cost);
   $("cost-priced").textContent = fmtInt(scope.tokens - scope.unpriced);
   $("cost-unpriced").textContent = fmtInt(scope.unpriced);
   $("cost-note").textContent = pricing
-    ? "公式：Token × 单价 ÷ 1,000,000。价格表核对日期：" + pricing.checkedAt + "。"
-    : "索引建立中，完成后可查看计费明细。";
+    ? "按标准 API 文本单价折算 · 核对日期：" + pricing.checkedAt
+    : "索引建立中";
 
   const groups = pricing ? buildCostGroups(selected, pricing.plans) : [];
   const nodes = groups.map((g, idx) => {
@@ -752,24 +809,24 @@ function openCost(opener, item) {
     const name = g.plan.model || g.plan.recordedModel;
     left.append(el("strong", name));
     const subParts = [SOURCES[g.source]];
-    if (g.plan.model && g.plan.recordedModel !== name) subParts.push("记录 " + g.plan.recordedModel);
+    if (g.plan.model && g.plan.recordedModel !== name) subParts.push(g.plan.recordedModel);
     if (g.plan.threshold) subParts.push(g.plan.longContext ? "长上下文" : "标准上下文");
     left.append(el("small", subParts.join(" · ")));
 
     const right = el("span", "", "rate-sum");
     right.append(el("strong", g.priced ? usdFineFmt.format(g.cost) : "—", "mono"));
-    if (g.unpriced) right.append(el("small", fmtInt(g.unpriced) + " Token 缺价"));
+    if (g.unpriced) right.append(el("small", "缺价 " + fmtInt(g.unpriced)));
     summary.append(left, right);
 
     const table = el("table", "", "rate-table");
     const hr = table.createTHead().insertRow();
-    for (const [i, colName] of ["计量类型", "Token", "单价 USD / 百万", "小计 USD"].entries()) {
+    for (const [i, colName] of ["类型", "Token", "单价 / 1M", "小计 USD"].entries()) {
       const th = el("th", colName, i ? "num" : "");
       th.scope = "col";
       hr.append(th);
     }
     const tb = table.createTBody();
-    for (const [i, label] of ["非缓存输入", "缓存读取", "缓存写入", "输出（含推理）"].entries()) {
+    for (const [i, label] of ["新输入", "缓存读", "缓存写", "输出（含推理）"].entries()) {
       const rate = g.plan.rates[i];
       const tr = tb.insertRow();
       tr.append(
@@ -781,17 +838,18 @@ function openCost(opener, item) {
     }
 
     const meta = el("div", "", "rate-meta");
-    if (g.plan.effectiveFrom) meta.append(el("span", g.plan.effectiveFrom + " 起适用", "badge-inline"));
-    else if (g.plan.effectiveBefore) meta.append(el("span", g.plan.effectiveBefore + " 前适用", "badge-inline"));
-    if (g.plan.threshold) meta.append(el("span", "单次输入 " + (g.plan.longContext ? "> " : "≤ ") + fmtInt(g.plan.threshold), "badge-inline"));
+    if (g.plan.effectiveFrom) meta.append(el("span", g.plan.effectiveFrom + " 起", "tag-sm"));
+    else if (g.plan.effectiveBefore) meta.append(el("span", g.plan.effectiveBefore + " 前", "tag-sm"));
+    if (g.plan.threshold) meta.append(el("span", (g.plan.longContext ? "> " : "≤ ") + fmtInt(g.plan.threshold), "tag-sm"));
     if (!g.plan.model) {
-      meta.append(el("span", "未匹配内置单价，可点击「自定义单价」补录"));
+      meta.append(el("span", "未匹配单价"));
     } else {
       const prov = name.startsWith("gemini-") ? "google" : name.startsWith("claude-") ? "anthropic" : "openai";
-      const link = el("a", "官方定价 ↗");
+      const link = el("a", "");
       link.href = pricing.sources[prov];
       link.target = "_blank";
       link.rel = "noopener noreferrer";
+      link.append(el("span", "官方定价"), makeIcon(["M7 17L17 7", "M9 7h8v8"]));
       meta.append(link);
     }
     details.append(summary, table, meta);
@@ -817,30 +875,23 @@ function buildThemeGrid() {
     const top = el("div", "", "pv-top");
     const bar = el("div", "", "pv-bar");
     bar.style.background = t.card;
-    bar.style.border = "1px solid " + t.bar;
-    const dots = el("div", "", "pv-dots");
-    for (const c of [t.a, t.b, t.c]) {
-      const d = el("i");
-      d.style.background = c;
-      dots.append(d);
-    }
-    top.append(bar, dots);
+    const dot = el("div", "", "pv-dot");
+    dot.style.background = t.accent;
+    top.append(bar, dot);
 
     const kpis = el("div", "", "pv-cards");
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const c = el("div", "", "pv-card");
       c.style.background = t.card;
-      c.style.border = "1px solid " + t.bar;
       kpis.append(c);
     }
 
     const ch = el("div", "", "pv-chart");
     ch.style.background = t.card;
-    ch.style.border = "1px solid " + t.bar;
-    [35, 65, 50, 90, 72, 100, 60].forEach((h, i) => {
+    [34, 62, 48, 86, 68, 100, 56].forEach((h, i) => {
       const b = el("i");
       b.style.height = h + "%";
-      b.style.background = i % 2 === 0 ? t.a : t.b;
+      b.style.background = i % 3 === 0 ? t.muted : t.accent;
       ch.append(b);
     });
 
@@ -855,7 +906,7 @@ function buildThemeGrid() {
       $("appearance-status").textContent = "";
       themeSave = themeSave
         .then(() => request("theme/" + t.id, "POST"))
-        .catch(() => { $("appearance-status").textContent = "主题已切换，但未能保存到本地。"; });
+        .catch(() => { $("appearance-status").textContent = "未能保存至本地。"; });
     });
     return btn;
   });
@@ -870,7 +921,10 @@ function applyTheme(id) {
     btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === theme.id));
   }
   const style = getComputedStyle(root);
-  for (const key of ["codex", "agy", "chart-axis", "chart-focus", "chart-grid", "chart-base", "chart-ma"]) {
+  for (const key of [
+    "surface", "series-1", "series-2", "chart-axis", "chart-crosshair",
+    "chart-focus", "chart-grid", "chart-base", "chart-ma", "chart-area",
+  ]) {
     chartColors[key] = style.getPropertyValue("--" + key).trim();
   }
   const metaColor = document.querySelector('meta[name="theme-color"]');
@@ -879,7 +933,7 @@ function applyTheme(id) {
   drawChart();
 }
 
-/* Custom Pricing Overrides */
+/* Pricing Overrides */
 async function loadOverrides() {
   try {
     const res = await request("pricing/overrides");
@@ -894,7 +948,7 @@ function renderOverrideList() {
   const wrap = $("override-list");
   const entries = Object.entries(state.overrides || {}).sort((a, b) => a[0].localeCompare(b[0]));
   if (!entries.length) {
-    wrap.replaceChildren(el("div", "暂无自定义覆盖规则。", "modal-note"));
+    wrap.replaceChildren(el("div", "无覆盖规则", "modal-note"));
     return;
   }
   wrap.replaceChildren(...entries.map(([model, entry]) => {
@@ -902,16 +956,16 @@ function renderOverrideList() {
     const r = entry.rates || [];
     const desc = r.map((v) => (v === null || v === undefined ? "—" : "$" + v)).join(" / ");
     row.append(el("code", model), el("span", desc, "mono"));
-    const del = el("button", "移除", "ghost-btn");
+    const del = el("button", "删除", "ghost-btn");
     del.type = "button";
     del.addEventListener("click", async () => {
       try {
         await request("pricing/overrides", "POST", { model, rates: null });
-        $("pricing-status").textContent = "已移除 " + model + " 覆盖并重算。";
+        $("pricing-status").textContent = "已删除 " + model;
         await loadOverrides();
         await loadData();
       } catch {
-        $("pricing-status").textContent = "移除失败，请重试。";
+        $("pricing-status").textContent = "删除失败";
       }
     });
     row.append(del);
@@ -923,8 +977,8 @@ function renderOverrideList() {
 function exportCSV() {
   const label = TAB[state.tab][1];
   const header = [
-    label, "来源", "总 Token", "非缓存输入", "缓存读取", "缓存写入",
-    "输出（含推理）", "推理", "API 等价估算 USD（已定价部分）", "缺价 Token", "调用次数", "最近活动",
+    label, "来源", "总 Token", "新输入", "缓存读", "缓存写",
+    "输出（含推理）", "推理", "USD（已定价）", "缺价 Token", "调用次数", "最近活动",
   ];
   const q = (v) => {
     const raw = String(v);
@@ -949,7 +1003,7 @@ function exportCSV() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/* Networking & Polling */
+/* Networking */
 async function request(path, method = "GET", jsonBody = null) {
   const opts = { method, cache: "no-store" };
   if (jsonBody !== null) {
@@ -973,14 +1027,14 @@ function updateStatus(progress) {
   const count = state.progress.total ? ` ${state.progress.done || 0}/${state.progress.total}` : "";
   if (state.running) {
     dot.classList.add("busy");
-    $("as-of").textContent = (state.progress.rebuilding ? "重建索引" : "正在扫描") + count;
+    $("as-of").textContent = (state.progress.rebuilding ? "重建" : "扫描") + count;
   } else if (state.progress.error) {
     dot.classList.add("err");
-    $("as-of").textContent = "扫描有异常";
+    $("as-of").textContent = "异常";
   } else if (state.lastScan) {
-    $("as-of").textContent = "更新 " + dtFmt.format(new Date(state.lastScan));
+    $("as-of").textContent = dtFmt.format(new Date(state.lastScan));
   } else {
-    $("as-of").textContent = "等待扫描";
+    $("as-of").textContent = "待扫描";
   }
   renderHealth();
 }
@@ -1007,12 +1061,12 @@ async function poll() {
     }
   } catch {
     $("status-dot").classList.add("err");
-    $("as-of").textContent = "本地服务连接中断";
+    $("as-of").textContent = "连接断开";
   }
   if (!state.closed) setTimeout(poll, state.running ? 650 : 2200);
 }
 
-/* Bind Events */
+/* Events */
 buildThemeGrid();
 applyTheme(root.dataset.theme || "obsidian");
 
@@ -1108,18 +1162,18 @@ $("pricing-form").addEventListener("submit", async (e) => {
   };
   const rates = [parse("ov-fresh"), parse("ov-read"), parse("ov-write"), parse("ov-output")];
   if (!model || rates.some(Number.isNaN) || rates.every((v) => v === null)) {
-    $("pricing-status").textContent = "请填写模型名，并至少填入一项有效的非负单价。";
+    $("pricing-status").textContent = "请输入模型 ID 和有效单价";
     return;
   }
   try {
     await request("pricing/overrides", "POST", { model, rates });
-    $("pricing-status").textContent = "已保存 " + model + " 并即时重算。";
+    $("pricing-status").textContent = "已保存 " + model;
     $("ov-model").value = "";
     for (const id of ["ov-fresh", "ov-read", "ov-write", "ov-output"]) $(id).value = "";
     await loadOverrides();
     await loadData();
   } catch {
-    $("pricing-status").textContent = "保存失败，请检查输入或稍后重试。";
+    $("pricing-status").textContent = "保存失败";
   }
 });
 
@@ -1136,11 +1190,11 @@ $("quit").addEventListener("click", async () => {
     await themeSave;
     await request("quit", "POST");
     state.closed = true;
-    $("as-of").textContent = "已退出，可关闭窗口";
+    $("as-of").textContent = "已退出";
     $("quit").disabled = $("refresh").disabled = true;
     window.chrome?.webview?.postMessage("quit");
   } catch {
-    $("as-of").textContent = "扫描中，完成后可退出";
+    $("as-of").textContent = "扫描中";
   }
 });
 

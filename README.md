@@ -13,12 +13,12 @@
   - OpenAI：`gpt-6.3-astra` / `gpt-6.2-*` / `gpt-6.1-*` / `gpt-6-*`（含 `>272,000` 输入长上下文阶梯价）、`gpt-5.6-*`、`gpt-5.5*`、`gpt-5.4*`、`gpt-5.3-codex`、`gpt-5.2*`、`gpt-5.1*`、`gpt-5*`
   - Google：`gemini-4-helium`（含 `gemini-helium` / `Gemini Helium (High/XHigh)` 与 ID `1556`/`1559`）、`gemini-4-neon`、`gemini-4-hydrogen`（含 `-control`/`-tiered` 归并）、`gemini-4-argon` / `gemini-4-carbon`（含 `2026-12-01` 调价分段）、`gemini-3.8-flash`（含 `2027-01-01` 分段）、`gemini-3.7/3.6/3.1/3/2.5`
   - Anthropic：`claude-fable-5-2`、`claude-fable-5-1`、`claude-opus-5-5`、`claude-sonnet-5-5`、`claude-opus-4-6/4-5/4`、`claude-sonnet-4-6/4-5/4`、`claude-haiku-4-5`
-- **内置五套原创主题**（即时切换、本地持久化记忆）：
-  - `obsidian` **曜石**：石墨雾面深色遥测（琥珀 + 冰青，默认）
-  - `paper` **宣纸**：暖纸书刊浅色（陶土 + 松石）
-  - `phosphor` **荧幕**：终端扫描深色（荧光绿 + 琥珀）
-  - `cobalt` **蓝图**：工程网格浅色（钴蓝 + 靛紫）
-  - `aurora` **极夜**：柔和暮光深色（薄荷 + 珊瑚）
+- **内置五套单色克制主题**（深灰黑/浅中性底、无冗余描边、单主色强调、即时切换本地持久化）：
+  - `obsidian` **炭黑**：深灰黑表面层级，钢蓝单色强调（默认）
+  - `paper` **纸白**：暖灰底与松青单色强调
+  - `phosphor` **墨绿**：低饱和暗绿单色强调
+  - `cobalt` **石蓝**：冷灰底与钴蓝单色强调
+  - `aurora` **青灰**：低对比灰蓝单色强调
 - **交互与分析**：
   - 全部前端静态资源已嵌入二进制，单文件开箱即用
   - **总览 / 模型 / 项目 / 会话** 四视图下钻、实时搜索、列排序、CSV 导出（含公式注入转义）
