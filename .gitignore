@@ -1,0 +1,12 @@
+/target/
+/dist/
+/host/
+/*.sqlite3*
+/*.log
+/active-url.txt
+/appearance.txt
+/pricing-overrides.json
+/window.lock
+/WebView2/
+.DS_Store
+Thumbs.db

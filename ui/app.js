@@ -1,0 +1,1164 @@
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const THEMES = [
+  {
+    id: "obsidian", name: "曜石", tag: "深色", desc: "石墨雾面 · 琥珀与冰青遥测",
+    bg: "#0b0e13", card: "#131821", bar: "#252e3d", a: "#f5a524", b: "#38bdf8", c: "#34d399", hint: "starlight",
+  },
+  {
+    id: "paper", name: "宣纸", tag: "浅色", desc: "暖纸编辑 · 陶土与松石书刊",
+    bg: "#f4efe5", card: "#fffdf8", bar: "#dfd6c6", a: "#c2410c", b: "#0f766e", c: "#3f7d58", hint: "classic",
+  },
+  {
+    id: "phosphor", name: "荧幕", tag: "深色", desc: "终端扫描 · 荧光绿与琥珀",
+    bg: "#070b08", card: "#0d140f", bar: "#1e3326", a: "#fbbf24", b: "#34d399", c: "#22d3ee", hint: "garden",
+  },
+  {
+    id: "cobalt", name: "蓝图", tag: "浅色", desc: "工程网格 · 钴蓝与靛紫",
+    bg: "#ebf0f7", card: "#ffffff", bar: "#d0dbec", a: "#1d4ed8", b: "#7c3aed", c: "#0d9488", hint: "classic",
+  },
+  {
+    id: "aurora", name: "极夜", tag: "深色", desc: "柔和暮光 · 薄荷与珊瑚雾",
+    bg: "#0c1220", card: "#172036", bar: "#2d3a58", a: "#fb7185", b: "#2dd4bf", c: "#60a5fa", hint: "starlight",
+  },
+];
+const THEME_MAP = Object.fromEntries(THEMES.map((t) => [t.id, t]));
+
+const TAB = {
+  overview: ["模型明细", "模型", "同一模型的思考档位与路由变体已合并"],
+  models: ["模型明细", "模型", "点击模型行可筛选该模型的趋势与明细"],
+  projects: ["项目明细", "项目", "点击项目行可聚焦该项目的用量分布"],
+  sessions: ["会话明细", "会话", "点击会话行可查看单会话的用量曲线"],
+};
+const SOURCES = { codex: "Codex", agy: "Antigravity" };
+const COL = {
+  day: 0, source: 1, model: 2, project: 3, session: 4, fresh: 5, cache: 6,
+  write: 7, output: 8, reasoning: 9, cost: 10, unpriced: 11, calls: 12, approximate: 13, charges: 14,
+};
+const DONUT_COLORS = ["var(--fresh)", "var(--cache)", "var(--output)", "var(--write)", "#94a3b8"];
+
+const root = document.documentElement;
+const chartColors = {};
+const intFmt = new Intl.NumberFormat("en-US");
+const usdFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const usdFineFmt = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 9 });
+const dtFmt = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short", hour12: false });
+
+const fmtInt = (n) => intFmt.format(n);
+const fmtUSD = (v) => (v > 0 && v < 0.005 ? "< $0.01" : usdFmt.format(v));
+const fmtPct = (f) => (f * 100).toFixed(1) + "%";
+const fmtCompact = (n) => {
+  for (const [size, unit] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
+    if (n >= size) return (n / size).toFixed(n / size >= 100 ? 1 : 2).replace(/\.?0+$/, "") + unit;
+  }
+  return fmtInt(n);
+};
+const rowTokens = (r) => r[COL.fresh] + r[COL.cache] + r[COL.write] + r[COL.output];
+
+const state = {
+  snapshot: null,
+  overrides: {},
+  source: "all",
+  tab: "overview",
+  range: "30",
+  metric: "tokens",
+  showMA: true,
+  session: "",
+  sort: "tokens",
+  reverse: true,
+  page: 0,
+  summaries: [],
+  chart: [],
+  focus: -1,
+  lastScan: "",
+  today: "",
+  running: false,
+  closed: false,
+  progress: {},
+  report: null,
+};
+
+function el(tag, text = "", className = "") {
+  const node = document.createElement(tag);
+  if (text !== "") node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function svgEl(tag, attrs = {}) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+}
+
+function formatDate(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function dayDate(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d, 12);
+}
+
+function shifted(date, offset) {
+  const d = dayDate(date);
+  d.setDate(d.getDate() + offset);
+  return formatDate(d);
+}
+
+function projectName(path) {
+  return path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+}
+
+function sessionName(id) {
+  return state.snapshot?.titles?.[id] || "会话 " + id.split(":").slice(1).join(":").slice(0, 8);
+}
+
+function emptySummary() {
+  return {
+    tokens: 0, fresh: 0, cache: 0, write: 0, output: 0, reasoning: 0,
+    cost: 0, unpriced: 0, calls: 0, approximate: 0, latest: "",
+    sources: new Set(), projects: new Set(), models: new Set(),
+  };
+}
+
+function addRow(sum, row) {
+  sum.tokens += rowTokens(row);
+  sum.fresh += row[COL.fresh];
+  sum.cache += row[COL.cache];
+  sum.write += row[COL.write];
+  sum.output += row[COL.output];
+  sum.reasoning += row[COL.reasoning];
+  sum.cost += row[COL.cost];
+  sum.unpriced += row[COL.unpriced];
+  sum.calls += row[COL.calls];
+  sum.approximate += row[COL.approximate];
+  if (row[COL.day] > sum.latest) sum.latest = row[COL.day];
+  sum.sources.add(row[COL.source]);
+  sum.projects.add(row[COL.project]);
+  sum.models.add(row[COL.model]);
+}
+
+function costLabel(sum) {
+  if (sum.tokens === 0 || sum.unpriced === sum.tokens) return "—";
+  return fmtUSD(sum.cost) + (sum.unpriced > 0 ? " *" : "");
+}
+
+function setOptions(select, entries, placeholder) {
+  const cur = select.value;
+  select.replaceChildren(
+    new Option(placeholder, ""),
+    ...entries.map(([v, label]) => {
+      const opt = new Option(label, v);
+      opt.title = v;
+      return opt;
+    }),
+  );
+  if (entries.some(([v]) => v === cur)) select.value = cur;
+}
+
+function windowDates(rows, end) {
+  if (state.range === "custom") return [$("from").value || "2000-01-01", $("to").value || end];
+  if (state.range === "today") return [end, end];
+  if (state.range === "yesterday") {
+    const y = shifted(end, -1);
+    return [y, y];
+  }
+  if (state.range === "week") return [shifted(end, -((dayDate(end).getDay() + 6) % 7)), end];
+  if (state.range !== "all") return [shifted(end, 1 - Number(state.range)), end];
+  if (!rows.length) return [end, end];
+  let min = rows[0][COL.day], max = min;
+  for (const r of rows) {
+    if (r[COL.day] < min) min = r[COL.day];
+    if (r[COL.day] > max) max = r[COL.day];
+  }
+  return [min, max];
+}
+
+function dimensionCol() {
+  if (state.tab === "projects") return COL.project;
+  if (state.tab === "sessions") return COL.session;
+  return COL.model;
+}
+
+function syncControls() {
+  $("custom-dates").hidden = state.range !== "custom";
+  const all = state.snapshot?.rows || [];
+  const scoped = all.filter((r) => state.source === "all" || r[COL.source] === state.source);
+  const models = [...new Set(scoped.map((r) => r[COL.model]))].sort();
+  const projects = [...new Set(scoped.map((r) => r[COL.project]))].sort();
+  setOptions($("model-filter"), models.map((m) => [m, m]), "全部模型");
+  setOptions($("project-filter"), projects.map((p) => [p, projectName(p)]), "全部项目");
+
+  const sessBtn = $("session-filter");
+  sessBtn.hidden = !state.session;
+  sessBtn.textContent = state.session ? "× " + sessionName(state.session).slice(0, 28) : "";
+
+  for (const btn of document.querySelectorAll("[data-tab]")) {
+    const active = btn.dataset.tab === state.tab;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-current", active ? "page" : "false");
+  }
+  for (const btn of document.querySelectorAll("[data-source]")) {
+    const active = btn.dataset.source === state.source;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  }
+  for (const btn of document.querySelectorAll("[data-range]")) {
+    btn.classList.toggle("active", btn.dataset.range === state.range);
+  }
+  for (const btn of document.querySelectorAll("[data-metric]")) {
+    const active = btn.dataset.metric === state.metric;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  }
+  $("ma-toggle").setAttribute("aria-pressed", String(state.showMA));
+  $("legend-ma").hidden = !state.showMA;
+}
+
+function render() {
+  syncControls();
+  const [tableTitle, noun, subtitle] = TAB[state.tab];
+  $("table-title").textContent = tableTitle;
+  $("table-subtitle").textContent = subtitle;
+  $("entity-head").textContent = noun;
+  $("search").placeholder = "搜索" + noun;
+
+  const all = state.snapshot?.rows || [];
+  const mf = $("model-filter").value;
+  const pf = $("project-filter").value;
+  const dimRows = all.filter((r) =>
+    (state.source === "all" || r[COL.source] === state.source)
+    && (!mf || r[COL.model] === mf)
+    && (!pf || r[COL.project] === pf)
+    && (!state.session || r[COL.session] === state.session)
+  );
+  state.today = formatDate(new Date());
+  const [start, end] = windowDates(dimRows, state.today);
+  const rows = dimRows.filter((r) => r[COL.day] >= start && r[COL.day] <= end);
+
+  const totals = emptySummary();
+  const platforms = { codex: emptySummary(), agy: emptySummary() };
+  const modelTotals = new Map();
+  const dates = new Set();
+  const sessions = new Set();
+  const missingModels = new Set();
+  const groups = new Map();
+  const dim = dimensionCol();
+
+  for (const r of rows) {
+    addRow(totals, r);
+    addRow(platforms[r[COL.source]], r);
+    modelTotals.set(r[COL.model], (modelTotals.get(r[COL.model]) || 0) + rowTokens(r));
+    if (r[COL.unpriced] > 0) missingModels.add(r[COL.model]);
+    dates.add(r[COL.day]);
+    sessions.add(r[COL.session]);
+    const k = r[dim];
+    if (!groups.has(k)) groups.set(k, { id: k, ...emptySummary() });
+    addRow(groups.get(k), r);
+  }
+  state.report = { rows, totals, platforms, start, end };
+
+  renderKPIs(totals, sessions, dates);
+  renderDistribution(platforms, modelTotals, totals);
+  renderHealth();
+  renderNotice(totals, start, end, missingModels);
+
+  for (const id of Object.keys(SOURCES)) {
+    $("legend-" + id).hidden = state.source !== "all" && state.source !== id;
+  }
+  $("trend-heading").textContent = state.metric === "cost" ? "每日费用估算" : "每日用量";
+  $("chart-caption").textContent = start <= end
+    ? start + " 至 " + end + (state.metric === "cost" ? " · 仅统计已定价部分" : "")
+    : "日期范围无效";
+  prepareChart(rows, start, end);
+
+  for (const item of groups.values()) {
+    item.name = dim === COL.session ? sessionName(item.id) : dim === COL.project ? projectName(item.id) : item.id;
+  }
+  state.summaries = [...groups.values()];
+  renderTable();
+}
+
+function renderKPIs(totals, sessions, dates) {
+  const ready = !!state.snapshot;
+  $("total-tokens").textContent = ready ? fmtCompact(totals.tokens) : "—";
+  $("tokens-info").textContent = totals.tokens ? fmtInt(totals.tokens) + " tok" : "—";
+
+  const segs = $("token-stack").children;
+  const denom = totals.tokens || 1;
+  segs[0].style.width = ((totals.fresh / denom) * 100).toFixed(2) + "%";
+  segs[1].style.width = ((totals.cache / denom) * 100).toFixed(2) + "%";
+  segs[2].style.width = ((totals.write / denom) * 100).toFixed(2) + "%";
+  segs[3].style.width = ((totals.output / denom) * 100).toFixed(2) + "%";
+
+  $("leg-fresh").textContent = ready ? fmtCompact(totals.fresh) : "—";
+  $("leg-cache").textContent = ready ? fmtCompact(totals.cache) : "—";
+  $("leg-write").textContent = ready ? fmtCompact(totals.write) : "—";
+  $("leg-output").textContent = ready ? fmtCompact(totals.output) : "—";
+
+  const costBtn = $("total-cost");
+  costBtn.textContent = costLabel(totals);
+  costBtn.disabled = !totals.tokens;
+  const cov = totals.tokens ? (totals.tokens - totals.unpriced) / totals.tokens : 0;
+  $("coverage-bar").style.width = (cov * 100).toFixed(1) + "%";
+  $("coverage").textContent = totals.tokens
+    ? "价格覆盖 " + fmtPct(cov) + (totals.unpriced ? " · 缺价 " + fmtCompact(totals.unpriced) : "")
+    : "当前范围无用量";
+
+  const input = totals.fresh + totals.cache + totals.write;
+  const rate = input ? totals.cache / input : 0;
+  $("cache-rate").textContent = input ? fmtPct(rate) : "—";
+  $("cache-info").textContent = input ? fmtCompact(totals.cache) + " / " + fmtCompact(input) : "无输入记录";
+  const circumference = 2 * Math.PI * 25;
+  $("cache-ring").setAttribute("stroke-dashoffset", String(circumference * (1 - rate)));
+
+  $("sessions-count").textContent = ready ? fmtInt(sessions.size) : "—";
+  $("calls-count").textContent = totals.calls ? fmtInt(totals.calls) + " 次调用" : "—";
+  $("days-count").textContent = ready ? dates.size + " 个活跃日" : "—";
+  $("avg-session").textContent = sessions.size ? "均 " + fmtCompact(Math.round(totals.tokens / sessions.size)) : "";
+
+  const checked = state.snapshot?.pricing?.checkedAt;
+  const ovCount = Object.keys(state.overrides || {}).length;
+  $("pricing-checked").textContent = checked
+    ? "价格表核对 " + checked + (ovCount ? " · 自定义覆盖 " + ovCount + " 项" : "")
+    : "";
+}
+
+function renderDistribution(platforms, modelTotals, totals) {
+  const showModels = state.source !== "all";
+  let entries;
+  if (showModels) {
+    $("dist-title").textContent = "模型分布";
+    $("dist-sub").textContent = SOURCES[state.source] + " · Top 5";
+    const sorted = [...modelTotals.entries()].sort((a, b) => b[1] - a[1]);
+    entries = sorted.slice(0, 4).map(([name, val], i) => ({ name, val, color: DONUT_COLORS[i] }));
+    const rest = sorted.slice(4).reduce((acc, [, v]) => acc + v, 0);
+    if (rest > 0) entries.push({ name: "其他模型", val: rest, color: DONUT_COLORS[4] });
+  } else {
+    $("dist-title").textContent = "来源分布";
+    $("dist-sub").textContent = "按总 Token 占比";
+    entries = [
+      { name: "Codex", val: platforms.codex.tokens, color: "var(--codex)" },
+      { name: "Antigravity", val: platforms.agy.tokens, color: "var(--agy)" },
+    ];
+  }
+
+  const svg = $("donut-svg");
+  const list = $("source-composition");
+  svg.replaceChildren();
+  const radius = 46;
+  const circ = 2 * Math.PI * radius;
+  const sum = totals.tokens || 0;
+  svg.append(svgEl("circle", { cx: 60, cy: 60, r: radius, stroke: "var(--surface-2)" }));
+
+  let offset = 0;
+  const rows = [];
+  for (const item of entries) {
+    const frac = sum ? item.val / sum : 0;
+    if (frac > 0) {
+      const dash = frac * circ;
+      svg.append(svgEl("circle", {
+        cx: 60, cy: 60, r: radius,
+        stroke: item.color,
+        "stroke-dasharray": `${Math.max(0, dash - 1.5)} ${circ}`,
+        "stroke-dashoffset": String(-offset),
+      }));
+      offset += dash;
+    }
+    const row = el("div", "", "dist-row");
+    const head = el("div", "", "dist-row-head");
+    const nameWrap = el("span", "", "dist-name");
+    const dot = el("i", "", "dot");
+    dot.style.background = item.color;
+    nameWrap.append(dot, el("span", item.name));
+    nameWrap.title = item.name;
+    const val = el("span", "", "dist-val");
+    val.append(el("strong", fmtCompact(item.val)), el("small", fmtPct(frac)));
+    head.append(nameWrap, val);
+    const track = el("div", "", "dist-track");
+    const fill = el("i");
+    fill.style.width = (frac * 100).toFixed(1) + "%";
+    fill.style.background = item.color;
+    track.append(fill);
+    row.append(head, track);
+    rows.push(row);
+  }
+  list.replaceChildren(...rows);
+  $("donut-value").textContent = sum ? fmtCompact(sum) : "—";
+  $("donut-label").textContent = showModels ? SOURCES[state.source] : "总 Token";
+}
+
+function renderHealth() {
+  const attempt = state.progress?.error ? state.progress.sources : null;
+  const cards = [];
+  for (const [id, name] of Object.entries(SOURCES)) {
+    const scan = attempt?.[id] || state.snapshot?.sources?.[id];
+    const card = el("div", "", "health-card");
+    const top = el("div", "", "health-card-top");
+    top.append(el("strong", name));
+    let badgeText = "待扫描";
+    let badgeCls = "health-badge";
+    let meta = "—";
+    if (scan) {
+      if (scan.state === "missing") {
+        badgeText = "未找到";
+        badgeCls += " warn";
+        meta = "目录不存在";
+      } else if (scan.state === "unreadable") {
+        badgeText = "不可读";
+        badgeCls += " err";
+        meta = "目录权限异常";
+      } else {
+        badgeText = scan.errors ? scan.errors + " 错误" : scan.read + "/" + scan.files + " 文件";
+        if (scan.errors) badgeCls += " warn";
+        meta = scan.scannedAt ? "扫描 " + dtFmt.format(new Date(scan.scannedAt)) : "就绪";
+        if (scan.retained) meta += " · 保留旧 " + scan.retained;
+      }
+    }
+    top.append(el("span", badgeText, badgeCls));
+    card.append(top, el("span", meta, "health-meta"));
+    cards.push(card);
+  }
+  $("source-health").replaceChildren(...cards);
+}
+
+function renderNotice(totals, start, end, missingModels) {
+  const msgs = [];
+  if (start > end) msgs.push("开始日期晚于结束日期，请调整筛选范围。");
+  const names = [...missingModels].sort();
+  if (totals.unpriced > 0) {
+    const extra = names.length > 3 ? " 等 " + names.length + " 个模型" : "";
+    msgs.push(fmtCompact(totals.unpriced) + " tokens 缺价（" + names.slice(0, 3).join("、") + extra + "），可在右上角自定义单价。");
+  }
+  if (totals.approximate > 0) {
+    msgs.push(fmtCompact(totals.approximate) + " tokens 的日期使用会话或文件时间估算。");
+  }
+  const banner = $("notice");
+  banner.textContent = msgs.join(" ");
+  banner.hidden = msgs.length === 0;
+}
+
+function summaryList() {
+  const q = $("search").value.toLocaleLowerCase().trim();
+  return state.summaries
+    .filter((item) => !q || [item.name, item.id, ...item.projects, ...item.models].some((v) => v.toLocaleLowerCase().includes(q)))
+    .sort((a, b) => {
+      const k = state.sort;
+      const cmp = k === "latest" ? a.latest.localeCompare(b.latest) : a[k] - b[k];
+      return cmp * (state.reverse ? -1 : 1) || a.name.localeCompare(b.name);
+    });
+}
+
+function renderTable() {
+  const items = summaryList();
+  const pageSize = 15;
+  const pages = Math.max(1, Math.ceil(items.length / pageSize));
+  state.page = Math.max(0, Math.min(pages - 1, state.page));
+  $("table-count").textContent = items.length + " 条";
+  $("page-number").textContent = (state.page + 1) + " / " + pages;
+  $("prev").disabled = state.page === 0;
+  $("next").disabled = state.page + 1 >= pages;
+  $("export").disabled = items.length === 0;
+
+  for (const btn of document.querySelectorAll("button[data-sort]")) {
+    const active = btn.dataset.sort === state.sort;
+    btn.parentElement.setAttribute("aria-sort", active ? (state.reverse ? "descending" : "ascending") : "none");
+  }
+
+  const body = $("table-body");
+  body.replaceChildren();
+  if (!items.length) {
+    const tr = el("tr");
+    const td = el("td", state.running && !state.snapshot ? "正在建立本机索引…" : "当前筛选范围内没有匹配的用量。", "empty-cell");
+    td.colSpan = 7;
+    tr.append(td);
+    body.append(tr);
+    return;
+  }
+
+  const maxTokens = items.reduce((m, it) => Math.max(m, it.tokens), 1);
+  const frag = document.createDocumentFragment();
+  for (const item of items.slice(state.page * pageSize, (state.page + 1) * pageSize)) {
+    const tr = el("tr");
+    const tdEntity = el("td");
+    const wrap = el("div", "", "entity-cell");
+    const btn = el("button", item.name, "entity-btn");
+    btn.type = "button";
+    btn.title = state.tab === "projects" ? item.id : item.name;
+    btn.addEventListener("click", () => {
+      if (state.tab === "projects") $("project-filter").value = item.id;
+      else if (state.tab === "sessions") state.session = item.id;
+      else $("model-filter").value = item.id;
+      $("search").value = "";
+      state.page = 0;
+      render();
+    });
+    const srcText = [...item.sources].map((s) => SOURCES[s]).join(" · ");
+    const subText = state.tab === "sessions"
+      ? [srcText, [...item.projects].map(projectName).join(" / "), [...item.models].join(" / ")].join(" · ")
+      : srcText + " · " + fmtInt(item.calls) + " 次调用";
+    const sub = el("span", subText, "entity-sub");
+    sub.title = subText;
+    wrap.append(btn, sub);
+    tdEntity.append(wrap);
+    tr.append(tdEntity);
+
+    // Total tokens with subtle micro-bar
+    const tdTok = el("td", "", "num");
+    const tokWrap = el("div", "", "token-cell-wrap");
+    tokWrap.append(el("span", fmtInt(item.tokens)));
+    const bar = el("div", "", "row-bar");
+    const fill = el("i");
+    fill.style.width = Math.max(2, (item.tokens / maxTokens) * 100).toFixed(1) + "%";
+    bar.append(fill);
+    tokWrap.append(bar);
+    tdTok.append(tokWrap);
+    tr.append(tdTok);
+
+    const tdFresh = el("td", fmtInt(item.fresh), "num");
+    const tdCache = el("td", fmtInt(item.cache), "num");
+    if (item.write) tdCache.title = "另有缓存写入 " + fmtInt(item.write) + " tokens";
+    const tdOut = el("td", fmtInt(item.output), "num");
+    if (item.reasoning) tdOut.title = "其中推理 " + fmtInt(item.reasoning) + " tokens";
+    tr.append(tdFresh, tdCache, tdOut);
+
+    const tdCost = el("td", "", "num");
+    const costBtn = el("button", costLabel(item), "cost-pill" + (item.unpriced ? " partial" : ""));
+    costBtn.type = "button";
+    costBtn.setAttribute("aria-haspopup", "dialog");
+    costBtn.setAttribute("aria-controls", "cost-dialog");
+    if (item.unpriced) costBtn.title = fmtInt(item.unpriced) + " tokens 缺价";
+    costBtn.addEventListener("click", () => openCost(costBtn, item));
+    tdCost.append(costBtn);
+    tr.append(tdCost, el("td", item.latest, "num"));
+
+    frag.append(tr);
+  }
+  body.append(frag);
+}
+
+/* Trend Canvas Chart */
+function prepareChart(rows, start, end) {
+  state.focus = -1;
+  $("chart-tip").hidden = true;
+  state.chart = [];
+  if (start > end) return drawChart();
+  const span = Math.round((dayDate(end) - dayDate(start)) / 86400000);
+  if (span > 36500) return drawChart();
+  const weekly = span > 170;
+  const bucket = (d) => (weekly ? shifted(d, -((dayDate(d).getDay() + 6) % 7)) : d);
+  const step = weekly ? 7 : 1;
+  const map = new Map();
+  for (let d = bucket(start); d <= end; d = shifted(d, step)) {
+    map.set(d, { date: d, codex: emptySummary(), agy: emptySummary() });
+  }
+  for (const r of rows) {
+    const b = bucket(r[COL.day]);
+    if (map.has(b)) addRow(map.get(b)[r[COL.source]], r);
+  }
+  state.chart = [...map.values()];
+  if (weekly) {
+    $("trend-heading").textContent = state.metric === "cost" ? "每周费用估算" : "每周用量";
+    $("chart-caption").textContent += " · 按周一分组";
+  }
+  drawChart();
+}
+
+function chartBounds(w, h) {
+  return { top: 14, left: 58, bottom: h - 28, right: w - 12 };
+}
+
+function drawChart() {
+  const canvas = $("chart");
+  const { width, height } = canvas.getBoundingClientRect();
+  if (width < 100 || height < 80) return;
+  const dpr = window.devicePixelRatio || 1;
+  const pw = Math.round(width * dpr);
+  const ph = Math.round(height * dpr);
+  if (canvas.width !== pw) canvas.width = pw;
+  if (canvas.height !== ph) canvas.height = ph;
+
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(pw / width, 0, 0, ph / height, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+
+  const series = state.chart;
+  const field = state.metric;
+  const sums = series.map((pt) => pt.codex[field] + pt.agy[field]);
+  const maxVal = Math.max(0, ...sums);
+  const uiFont = getComputedStyle(root).getPropertyValue("--font-mono").trim() || "Consolas, monospace";
+
+  if (!maxVal) {
+    ctx.fillStyle = chartColors["chart-axis"] || "#888";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "12.5px " + uiFont;
+    ctx.fillText(
+      state.running && !state.snapshot ? "正在扫描本机日志…" : field === "cost" ? "当前范围无可绘制费用" : "当前范围无用量",
+      width / 2,
+      height / 2,
+    );
+    return;
+  }
+
+  const mag = 10 ** Math.floor(Math.log10(maxVal / 4));
+  const step = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((k) => k * mag).find((t) => t * 4 >= maxVal);
+  const { top, left, bottom, right } = chartBounds(width, height);
+  const span = right - left;
+  const stride = span / series.length;
+  const y = (v) => bottom - (v / (4 * step)) * (bottom - top);
+
+  if (state.focus >= 0 && state.focus < series.length) {
+    ctx.fillStyle = chartColors["chart-focus"];
+    ctx.fillRect(left + state.focus * stride, top, stride, bottom - top);
+  }
+
+  ctx.font = "11px " + uiFont;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "right";
+  const phys = ph / height;
+  for (let i = 0; i <= 4; i++) {
+    const val = step * i;
+    const py = y(val);
+    ctx.fillStyle = chartColors[i === 0 ? "chart-base" : "chart-grid"];
+    ctx.fillRect(left, Math.floor(py * phys) / phys, span, 1 / phys);
+    ctx.fillStyle = chartColors["chart-axis"];
+    ctx.fillText(field === "cost" ? "$" + Number(val.toPrecision(3)) : fmtCompact(Math.round(val)), left - 8, py);
+  }
+
+  const maxLabels = Math.max(2, Math.min(series.length, Math.floor(span / 72)));
+  const labeled = new Set(Array.from({ length: maxLabels }, (_, i) => Math.round((i * (series.length - 1)) / (maxLabels - 1))));
+  const barW = Math.min(28, Math.max(2, stride * 0.72));
+
+  ctx.textAlign = "center";
+  for (let i = 0; i < series.length; i++) {
+    const cx = left + (i + 0.5) * stride;
+    let acc = 0;
+    const active = Object.keys(SOURCES).filter((id) => series[i][id][field] > 0);
+    active.forEach((id, idx) => {
+      const v = series[i][id][field];
+      const bh = Math.max(1.5, y(acc) - y(acc + v));
+      const rad = idx === active.length - 1 ? Math.min(3.5, barW / 2, bh / 2) : 0;
+      ctx.fillStyle = chartColors[id];
+      ctx.beginPath();
+      ctx.roundRect(cx - barW / 2, y(acc) - bh, barW, bh, [rad, rad, 0, 0]);
+      ctx.fill();
+      acc += v;
+    });
+    if (labeled.has(i)) {
+      ctx.fillStyle = chartColors["chart-axis"];
+      ctx.fillText(series[i].date.slice(5), Math.max(left + 16, Math.min(right - 16, cx)), bottom + 16);
+    }
+  }
+
+  if (state.showMA && series.length >= 3) {
+    const win = Math.min(7, Math.max(3, Math.floor(series.length / 4)));
+    ctx.strokeStyle = chartColors["chart-ma"];
+    ctx.lineWidth = 1.75;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    for (let i = 0; i < series.length; i++) {
+      let s = 0, cnt = 0;
+      for (let j = Math.max(0, i - win + 1); j <= i; j++) {
+        s += sums[j];
+        cnt++;
+      }
+      const cx = left + (i + 0.5) * stride;
+      const cy = y(s / cnt);
+      if (i === 0) ctx.moveTo(cx, cy);
+      else ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function focusChart(index) {
+  const pt = state.chart[index];
+  if (!pt) return;
+  state.focus = index;
+  drawChart();
+  const width = $("chart").getBoundingClientRect().width;
+  const { left, right } = chartBounds(width, 0);
+  const cx = left + ((index + 0.5) * (right - left)) / state.chart.length;
+  const lines = [pt.date];
+  for (const [id, name] of Object.entries(SOURCES)) {
+    if (state.source !== "all" && state.source !== id) continue;
+    lines.push(name.padEnd(12, " ") + (state.metric === "tokens" ? fmtInt(pt[id].tokens) : costLabel(pt[id])));
+  }
+  const tip = $("chart-tip");
+  tip.textContent = lines.join("\n");
+  tip.hidden = false;
+  tip.style.left = Math.max(4, Math.min(width - tip.offsetWidth - 4, cx + 14)) + "px";
+}
+
+function clearChartFocus() {
+  state.focus = -1;
+  $("chart-tip").hidden = true;
+  drawChart();
+}
+
+/* Cost Dialog */
+function buildCostGroups(rows, plans) {
+  const map = new Map();
+  for (const row of rows) {
+    for (const [pid, ...counts] of row[COL.charges]) {
+      const k = row[COL.source] + ":" + pid;
+      if (!map.has(k)) map.set(k, { plan: plans[pid], source: row[COL.source], amounts: [0, 0, 0, 0] });
+      const g = map.get(k);
+      counts.forEach((c, i) => { g.amounts[i] += c; });
+    }
+  }
+  for (const g of map.values()) {
+    g.cost = 0;
+    g.priced = 0;
+    g.unpriced = 0;
+    g.plan.rates.forEach((r, i) => {
+      if (r === null) g.unpriced += g.amounts[i];
+      else {
+        g.priced += g.amounts[i];
+        g.cost += (g.amounts[i] * r) / 1e6;
+      }
+    });
+  }
+  return [...map.values()].sort((a, b) => b.cost - a.cost || b.unpriced - a.unpriced);
+}
+
+let costOpener = null;
+function openCost(opener, item) {
+  const { rows, totals, start, end } = state.report;
+  const scope = item || totals;
+  const selected = item ? rows.filter((r) => r[dimensionCol()] === item.id) : rows;
+  const pricing = state.snapshot.pricing;
+  const period = start === end ? start : start + " 至 " + end;
+  $("cost-scope").textContent = [item?.name || "当前筛选范围", SOURCES[state.source] || "全部来源", period].join(" · ");
+  $("cost-amount").textContent = scope.unpriced === scope.tokens ? "—" : usdFineFmt.format(scope.cost);
+  $("cost-priced").textContent = fmtInt(scope.tokens - scope.unpriced);
+  $("cost-unpriced").textContent = fmtInt(scope.unpriced);
+  $("cost-note").textContent = pricing
+    ? "公式：Token × 单价 ÷ 1,000,000。价格表核对日期：" + pricing.checkedAt + "。"
+    : "索引建立中，完成后可查看计费明细。";
+
+  const groups = pricing ? buildCostGroups(selected, pricing.plans) : [];
+  const nodes = groups.map((g, idx) => {
+    const details = el("details", "", "rate-card");
+    if (idx === 0) details.open = true;
+    const summary = el("summary");
+    const left = el("span", "", "rate-title");
+    const name = g.plan.model || g.plan.recordedModel;
+    left.append(el("strong", name));
+    const subParts = [SOURCES[g.source]];
+    if (g.plan.model && g.plan.recordedModel !== name) subParts.push("记录 " + g.plan.recordedModel);
+    if (g.plan.threshold) subParts.push(g.plan.longContext ? "长上下文" : "标准上下文");
+    left.append(el("small", subParts.join(" · ")));
+
+    const right = el("span", "", "rate-sum");
+    right.append(el("strong", g.priced ? usdFineFmt.format(g.cost) : "—", "mono"));
+    if (g.unpriced) right.append(el("small", fmtInt(g.unpriced) + " Token 缺价"));
+    summary.append(left, right);
+
+    const table = el("table", "", "rate-table");
+    const hr = table.createTHead().insertRow();
+    for (const [i, colName] of ["计量类型", "Token", "单价 USD / 百万", "小计 USD"].entries()) {
+      const th = el("th", colName, i ? "num" : "");
+      th.scope = "col";
+      hr.append(th);
+    }
+    const tb = table.createTBody();
+    for (const [i, label] of ["非缓存输入", "缓存读取", "缓存写入", "输出（含推理）"].entries()) {
+      const rate = g.plan.rates[i];
+      const tr = tb.insertRow();
+      tr.append(
+        el("td", label),
+        el("td", fmtInt(g.amounts[i]), "num"),
+        el("td", rate === null ? "—" : usdFineFmt.format(rate), "num"),
+        el("td", rate === null ? (g.amounts[i] ? "缺价" : "—") : usdFineFmt.format((g.amounts[i] * rate) / 1e6), "num"),
+      );
+    }
+
+    const meta = el("div", "", "rate-meta");
+    if (g.plan.effectiveFrom) meta.append(el("span", g.plan.effectiveFrom + " 起适用", "badge-inline"));
+    else if (g.plan.effectiveBefore) meta.append(el("span", g.plan.effectiveBefore + " 前适用", "badge-inline"));
+    if (g.plan.threshold) meta.append(el("span", "单次输入 " + (g.plan.longContext ? "> " : "≤ ") + fmtInt(g.plan.threshold), "badge-inline"));
+    if (!g.plan.model) {
+      meta.append(el("span", "未匹配内置单价，可点击「自定义单价」补录"));
+    } else {
+      const prov = name.startsWith("gemini-") ? "google" : name.startsWith("claude-") ? "anthropic" : "openai";
+      const link = el("a", "官方定价 ↗");
+      link.href = pricing.sources[prov];
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      meta.append(link);
+    }
+    details.append(summary, table, meta);
+    return details;
+  });
+
+  $("cost-rates").replaceChildren(...nodes);
+  costOpener = opener;
+  $("cost-dialog").showModal();
+}
+
+/* Themes */
+let themeSave = Promise.resolve();
+function buildThemeGrid() {
+  const grid = $("theme-grid");
+  const cards = THEMES.map((t) => {
+    const btn = el("button", "", "theme-card");
+    btn.type = "button";
+    btn.dataset.themeChoice = t.id;
+
+    const pv = el("div", "", "theme-preview");
+    pv.style.background = t.bg;
+    const top = el("div", "", "pv-top");
+    const bar = el("div", "", "pv-bar");
+    bar.style.background = t.card;
+    bar.style.border = "1px solid " + t.bar;
+    const dots = el("div", "", "pv-dots");
+    for (const c of [t.a, t.b, t.c]) {
+      const d = el("i");
+      d.style.background = c;
+      dots.append(d);
+    }
+    top.append(bar, dots);
+
+    const kpis = el("div", "", "pv-cards");
+    for (let i = 0; i < 3; i++) {
+      const c = el("div", "", "pv-card");
+      c.style.background = t.card;
+      c.style.border = "1px solid " + t.bar;
+      kpis.append(c);
+    }
+
+    const ch = el("div", "", "pv-chart");
+    ch.style.background = t.card;
+    ch.style.border = "1px solid " + t.bar;
+    [35, 65, 50, 90, 72, 100, 60].forEach((h, i) => {
+      const b = el("i");
+      b.style.height = h + "%";
+      b.style.background = i % 2 === 0 ? t.a : t.b;
+      ch.append(b);
+    });
+
+    pv.append(top, kpis, ch);
+    const meta = el("div", "", "theme-meta");
+    meta.append(el("strong", t.name), el("span", t.tag, "theme-tag"));
+    btn.append(pv, meta, el("span", t.desc, "theme-desc"));
+
+    btn.addEventListener("click", () => {
+      applyTheme(t.id);
+      $("theme-dialog").close();
+      $("appearance-status").textContent = "";
+      themeSave = themeSave
+        .then(() => request("theme/" + t.id, "POST"))
+        .catch(() => { $("appearance-status").textContent = "主题已切换，但未能保存到本地。"; });
+    });
+    return btn;
+  });
+  grid.replaceChildren(...cards);
+}
+
+function applyTheme(id) {
+  const theme = THEME_MAP[id] || THEMES[0];
+  root.dataset.theme = theme.id;
+  $("theme-current").textContent = theme.name;
+  for (const btn of document.querySelectorAll("[data-theme-choice]")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === theme.id));
+  }
+  const style = getComputedStyle(root);
+  for (const key of ["codex", "agy", "chart-axis", "chart-focus", "chart-grid", "chart-base", "chart-ma"]) {
+    chartColors[key] = style.getPropertyValue("--" + key).trim();
+  }
+  const metaColor = document.querySelector('meta[name="theme-color"]');
+  if (metaColor) metaColor.setAttribute("content", theme.bg);
+  window.chrome?.webview?.postMessage("theme:" + theme.hint);
+  drawChart();
+}
+
+/* Custom Pricing Overrides */
+async function loadOverrides() {
+  try {
+    const res = await request("pricing/overrides");
+    state.overrides = res.overrides || {};
+  } catch {
+    state.overrides = {};
+  }
+  renderOverrideList();
+}
+
+function renderOverrideList() {
+  const wrap = $("override-list");
+  const entries = Object.entries(state.overrides || {}).sort((a, b) => a[0].localeCompare(b[0]));
+  if (!entries.length) {
+    wrap.replaceChildren(el("div", "暂无自定义覆盖规则。", "modal-note"));
+    return;
+  }
+  wrap.replaceChildren(...entries.map(([model, entry]) => {
+    const row = el("div", "", "override-row");
+    const r = entry.rates || [];
+    const desc = r.map((v) => (v === null || v === undefined ? "—" : "$" + v)).join(" / ");
+    row.append(el("code", model), el("span", desc, "mono"));
+    const del = el("button", "移除", "ghost-btn");
+    del.type = "button";
+    del.addEventListener("click", async () => {
+      try {
+        await request("pricing/overrides", "POST", { model, rates: null });
+        $("pricing-status").textContent = "已移除 " + model + " 覆盖并重算。";
+        await loadOverrides();
+        await loadData();
+      } catch {
+        $("pricing-status").textContent = "移除失败，请重试。";
+      }
+    });
+    row.append(del);
+    return row;
+  }));
+}
+
+/* CSV Export */
+function exportCSV() {
+  const label = TAB[state.tab][1];
+  const header = [
+    label, "来源", "总 Token", "非缓存输入", "缓存读取", "缓存写入",
+    "输出（含推理）", "推理", "API 等价估算 USD（已定价部分）", "缺价 Token", "调用次数", "最近活动",
+  ];
+  const q = (v) => {
+    const raw = String(v);
+    const safe = typeof v === "string" && /^[=+\-@\t\r\n]/.test(raw) ? "'" + raw : raw;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  };
+  const lines = [
+    header,
+    ...summaryList().map((it) => [
+      it.name, [...it.sources].map((s) => SOURCES[s]).join(" / "),
+      it.tokens, it.fresh, it.cache, it.write, it.output, it.reasoning,
+      it.unpriced === it.tokens ? "" : it.cost.toFixed(6), it.unpriced, it.calls, it.latest,
+    ]),
+  ];
+  const url = URL.createObjectURL(new Blob(["\ufeff", lines.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
+  const a = el("a");
+  a.href = url;
+  a.download = "agent-usage-" + state.tab + ".csv";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* Networking & Polling */
+async function request(path, method = "GET", jsonBody = null) {
+  const opts = { method, cache: "no-store" };
+  if (jsonBody !== null) {
+    opts.headers = { "Content-Type": "application/json" };
+    opts.body = JSON.stringify(jsonBody);
+  }
+  const resp = await fetch("./api/" + path, opts);
+  if (!resp.ok) throw new Error("HTTP " + resp.status);
+  return resp.json();
+}
+
+function updateStatus(progress) {
+  state.progress = progress || {};
+  state.running = !!state.progress.running;
+  $("refresh").disabled = state.running || state.closed;
+  $("quit").disabled = state.running || state.closed;
+  $("refresh-icon").classList.toggle("spin", state.running);
+
+  const dot = $("status-dot");
+  dot.classList.remove("busy", "err");
+  const count = state.progress.total ? ` ${state.progress.done || 0}/${state.progress.total}` : "";
+  if (state.running) {
+    dot.classList.add("busy");
+    $("as-of").textContent = (state.progress.rebuilding ? "重建索引" : "正在扫描") + count;
+  } else if (state.progress.error) {
+    dot.classList.add("err");
+    $("as-of").textContent = "扫描有异常";
+  } else if (state.lastScan) {
+    $("as-of").textContent = "更新 " + dtFmt.format(new Date(state.lastScan));
+  } else {
+    $("as-of").textContent = "等待扫描";
+  }
+  renderHealth();
+}
+
+async function loadData() {
+  const data = await request("data");
+  state.snapshot = data.snapshot;
+  state.lastScan = data.scannedAt || "";
+  updateStatus(data.progress);
+  if (!$("from").value) $("from").value = shifted(data.snapshot?.today || formatDate(new Date()), -29);
+  if (!$("to").value) $("to").value = data.snapshot?.today || formatDate(new Date());
+  render();
+}
+
+async function poll() {
+  if (state.closed) return;
+  try {
+    const reply = await request("status");
+    if ((reply.scannedAt || "") !== state.lastScan || (state.running && !reply.progress.running)) {
+      await loadData();
+    } else {
+      updateStatus(reply.progress);
+      if (state.today && state.today !== formatDate(new Date())) render();
+    }
+  } catch {
+    $("status-dot").classList.add("err");
+    $("as-of").textContent = "本地服务连接中断";
+  }
+  if (!state.closed) setTimeout(poll, state.running ? 650 : 2200);
+}
+
+/* Bind Events */
+buildThemeGrid();
+applyTheme(root.dataset.theme || "obsidian");
+
+for (const btn of document.querySelectorAll("[data-tab]")) {
+  btn.addEventListener("click", () => {
+    state.tab = btn.dataset.tab;
+    $("search").value = "";
+    state.page = 0;
+    render();
+  });
+}
+for (const btn of document.querySelectorAll("[data-source]")) {
+  btn.addEventListener("click", () => {
+    state.source = btn.dataset.source;
+    state.session = "";
+    state.page = 0;
+    render();
+  });
+}
+for (const btn of document.querySelectorAll("[data-range]")) {
+  btn.addEventListener("click", () => {
+    state.range = btn.dataset.range;
+    state.page = 0;
+    render();
+  });
+}
+for (const btn of document.querySelectorAll("[data-metric]")) {
+  btn.addEventListener("click", () => {
+    state.metric = btn.dataset.metric;
+    render();
+  });
+}
+$("ma-toggle").addEventListener("click", () => {
+  state.showMA = !state.showMA;
+  syncControls();
+  drawChart();
+});
+for (const id of ["from", "to", "model-filter", "project-filter"]) {
+  $(id).addEventListener("change", () => { state.page = 0; render(); });
+}
+$("search").addEventListener("input", () => { state.page = 0; renderTable(); });
+$("session-filter").addEventListener("click", () => { state.session = ""; render(); });
+$("clear").addEventListener("click", () => {
+  state.source = "all";
+  state.range = "30";
+  state.session = "";
+  state.page = 0;
+  $("model-filter").value = "";
+  $("project-filter").value = "";
+  $("search").value = "";
+  render();
+});
+for (const btn of document.querySelectorAll("button[data-sort]")) {
+  btn.addEventListener("click", () => {
+    state.reverse = state.sort === btn.dataset.sort ? !state.reverse : true;
+    state.sort = btn.dataset.sort;
+    state.page = 0;
+    renderTable();
+  });
+}
+$("prev").addEventListener("click", () => { state.page--; renderTable(); });
+$("next").addEventListener("click", () => { state.page++; renderTable(); });
+$("export").addEventListener("click", exportCSV);
+
+$("total-cost").addEventListener("click", (e) => openCost(e.currentTarget));
+$("cost-dialog").addEventListener("close", () => {
+  const target = costOpener?.isConnected ? costOpener : $("total-cost");
+  target.focus({ preventScroll: true });
+});
+
+$("theme-btn").addEventListener("click", () => $("theme-dialog").showModal());
+$("theme-dialog").addEventListener("close", () => $("theme-btn").focus({ preventScroll: true }));
+
+$("pricing-btn").addEventListener("click", async () => {
+  $("pricing-status").textContent = "";
+  await loadOverrides();
+  $("pricing-dialog").showModal();
+});
+$("open-pricing-from-cost").addEventListener("click", async () => {
+  $("cost-dialog").close();
+  $("pricing-status").textContent = "";
+  await loadOverrides();
+  $("pricing-dialog").showModal();
+});
+$("pricing-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const model = $("ov-model").value.trim();
+  const parse = (id) => {
+    const raw = $(id).value.trim();
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 && n <= 1_000_000 ? n : NaN;
+  };
+  const rates = [parse("ov-fresh"), parse("ov-read"), parse("ov-write"), parse("ov-output")];
+  if (!model || rates.some(Number.isNaN) || rates.every((v) => v === null)) {
+    $("pricing-status").textContent = "请填写模型名，并至少填入一项有效的非负单价。";
+    return;
+  }
+  try {
+    await request("pricing/overrides", "POST", { model, rates });
+    $("pricing-status").textContent = "已保存 " + model + " 并即时重算。";
+    $("ov-model").value = "";
+    for (const id of ["ov-fresh", "ov-read", "ov-write", "ov-output"]) $(id).value = "";
+    await loadOverrides();
+    await loadData();
+  } catch {
+    $("pricing-status").textContent = "保存失败，请检查输入或稍后重试。";
+  }
+});
+
+$("refresh").addEventListener("click", async () => {
+  updateStatus({ running: true, done: 0, total: 0 });
+  try {
+    await request("refresh", "POST");
+  } catch {
+    updateStatus({ running: false, error: "刷新未启动" });
+  }
+});
+$("quit").addEventListener("click", async () => {
+  try {
+    await themeSave;
+    await request("quit", "POST");
+    state.closed = true;
+    $("as-of").textContent = "已退出，可关闭窗口";
+    $("quit").disabled = $("refresh").disabled = true;
+    window.chrome?.webview?.postMessage("quit");
+  } catch {
+    $("as-of").textContent = "扫描中，完成后可退出";
+  }
+});
+
+$("chart").addEventListener("pointermove", (e) => {
+  if (!state.chart.length) return;
+  const rect = $("chart").getBoundingClientRect();
+  const { left, right } = chartBounds(rect.width, rect.height);
+  const f = (e.clientX - rect.left - left) / (right - left);
+  focusChart(Math.min(state.chart.length - 1, Math.max(0, Math.floor(f * state.chart.length))));
+});
+$("chart").addEventListener("pointerleave", clearChartFocus);
+$("chart").addEventListener("blur", clearChartFocus);
+$("chart").addEventListener("keydown", (e) => {
+  if (!state.chart.length || !["ArrowLeft", "ArrowRight", "Escape"].includes(e.key)) return;
+  e.preventDefault();
+  if (e.key === "Escape") clearChartFocus();
+  else focusChart(Math.max(0, Math.min(state.chart.length - 1, state.focus + (e.key === "ArrowLeft" ? -1 : 1))));
+});
+
+new ResizeObserver(() => drawChart()).observe($("chart"));
+loadOverrides().finally(() => loadData().catch(() => {}).finally(poll));

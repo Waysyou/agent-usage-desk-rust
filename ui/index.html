@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="obsidian">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e13">
+  <title>Agent Usage Desk · 本机用量</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="./icon.png" type="image/png">
+  <link rel="stylesheet" href="./themes.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="bg-layer" aria-hidden="true"></div>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icon.svg" width="30" height="30" alt="" class="brand-icon">
+        <div class="brand-text">
+          <strong>Agent Usage</strong>
+          <span class="brand-badge">RUST</span>
+        </div>
+      </div>
+
+      <nav class="view-tabs" aria-label="数据视图">
+        <button class="tab-btn active" data-tab="overview" type="button" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>总览</span>
+        </button>
+        <button class="tab-btn" data-tab="models" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+          <span>模型</span>
+        </button>
+        <button class="tab-btn" data-tab="projects" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+          <span>项目</span>
+        </button>
+        <button class="tab-btn" data-tab="sessions" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6z"/></svg>
+          <span>会话</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="status-pill" role="status" aria-live="polite">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <span id="as-of">正在连接…</span>
+        </div>
+        <button id="theme-btn" class="icon-pill" type="button" aria-haspopup="dialog" aria-controls="theme-dialog" title="切换界面主题">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.66 0 2-1 2-2.5 0-1.2-.5-1.5-.5-2.5a1.5 1.5 0 0 1 1.5-1.5h2A4 4 0 0 0 21 10.5 7.5 7.5 0 0 0 12 3z"/></svg>
+          <span id="theme-current">曜石</span>
+        </button>
+        <button id="pricing-btn" class="icon-btn" type="button" aria-haspopup="dialog" aria-controls="pricing-dialog" aria-label="自定义单价" title="自定义模型单价">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M17 6.5c0-1.93-2.24-3.5-5-3.5S7 4.57 7 6.5 9.24 10 12 10s5 1.57 5 3.5-2.24 3.5-5 3.5-5-1.57-5-3.5"/></svg>
+        </button>
+        <button id="refresh" class="primary-btn" type="button" title="刷新本机数据">
+          <svg viewBox="0 0 24 24" id="refresh-icon" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+          <span>刷新</span>
+        </button>
+        <button id="quit" class="icon-btn danger-hover" type="button" aria-label="退出应用" title="退出应用">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9"/><path d="M6.34 6.34a8 8 0 1 0 11.32 0"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="filter-bar" aria-label="筛选条件">
+      <div class="segmented" role="group" aria-label="数据来源">
+        <button data-source="all" class="seg-btn active" type="button" aria-pressed="true">全部</button>
+        <button data-source="codex" class="seg-btn" type="button" aria-pressed="false"><i class="dot codex"></i>Codex</button>
+        <button data-source="agy" class="seg-btn" type="button" aria-pressed="false"><i class="dot agy"></i>Antigravity</button>
+      </div>
+
+      <div class="range-pills" role="group" aria-label="日期范围">
+        <button data-range="today" class="pill-btn" type="button">今天</button>
+        <button data-range="yesterday" class="pill-btn" type="button">昨天</button>
+        <button data-range="week" class="pill-btn" type="button">本周</button>
+        <button data-range="7" class="pill-btn" type="button">7 天</button>
+        <button data-range="30" class="pill-btn active" type="button">30 天</button>
+        <button data-range="90" class="pill-btn" type="button">90 天</button>
+        <button data-range="all" class="pill-btn" type="button">全部</button>
+        <button data-range="custom" class="pill-btn" type="button">自定义</button>
+      </div>
+
+      <div class="custom-dates" id="custom-dates" hidden>
+        <label class="date-input"><span>起</span><input type="date" id="from"></label>
+        <label class="date-input"><span>止</span><input type="date" id="to"></label>
+      </div>
+
+      <div class="filter-selects">
+        <label class="select-wrap" aria-label="按模型筛选">
+          <select id="model-filter"><option value="">全部模型</option></select>
+        </label>
+        <label class="select-wrap" aria-label="按项目筛选">
+          <select id="project-filter"><option value="">全部项目</option></select>
+        </label>
+        <button id="session-filter" class="chip-clear" type="button" hidden></button>
+        <button id="clear" class="ghost-btn" type="button">重置</button>
+      </div>
+    </section>
+
+    <div id="notice" class="notice-banner" role="alert" hidden></div>
+
+    <main class="workspace">
+      <section class="kpi-grid" aria-label="关键指标">
+        <article class="card kpi-card kpi-hero">
+          <div class="kpi-head">
+            <span class="kpi-label">总 Token 用量</span>
+            <span class="kpi-exact mono" id="tokens-info">—</span>
+          </div>
+          <div class="kpi-value mono" id="total-tokens">—</div>
+          <div class="stack-bar" id="token-stack" aria-label="Token 构成比例">
+            <i class="seg-fresh"></i>
+            <i class="seg-cache"></i>
+            <i class="seg-write"></i>
+            <i class="seg-output"></i>
+          </div>
+          <div class="stack-legend" id="token-legend">
+            <span><i class="sq fresh"></i>新输入 <b id="leg-fresh" class="mono">—</b></span>
+            <span><i class="sq cache"></i>缓存读 <b id="leg-cache" class="mono">—</b></span>
+            <span><i class="sq write"></i>缓存写 <b id="leg-write" class="mono">—</b></span>
+            <span><i class="sq output"></i>输出 <b id="leg-output" class="mono">—</b></span>
+          </div>
+        </article>
+
+        <article class="card kpi-card kpi-clickable">
+          <div class="kpi-head">
+            <span class="kpi-label">API 估算费用 <small>USD</small></span>
+            <svg viewBox="0 0 24 24" class="kpi-corner-icon" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>
+          </div>
+          <div class="kpi-value">
+            <button id="total-cost" class="cost-hero-btn mono" type="button" aria-haspopup="dialog" aria-controls="cost-dialog" disabled>—</button>
+          </div>
+          <div class="micro-progress" aria-hidden="true"><i id="coverage-bar"></i></div>
+          <div class="kpi-foot" id="coverage">等待数据</div>
+        </article>
+
+        <article class="card kpi-card kpi-ring-card">
+          <div class="ring-copy">
+            <span class="kpi-label">缓存读取占比</span>
+            <div class="kpi-value mono" id="cache-rate">—</div>
+            <div class="kpi-foot" id="cache-info">等待数据</div>
+          </div>
+          <svg class="ring-gauge" viewBox="0 0 64 64" aria-hidden="true">
+            <circle cx="32" cy="32" r="25" class="ring-track"/>
+            <circle cx="32" cy="32" r="25" class="ring-fill" id="cache-ring" stroke-dasharray="157.08" stroke-dashoffset="157.08"/>
+          </svg>
+        </article>
+
+        <article class="card kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">活跃会话</span>
+            <span class="kpi-exact mono" id="calls-count">—</span>
+          </div>
+          <div class="kpi-value mono" id="sessions-count">—</div>
+          <div class="kpi-foot-row">
+            <span id="days-count">—</span>
+            <span id="avg-session" class="mono"></span>
+          </div>
+        </article>
+      </section>
+
+      <section class="analytics-grid" id="overview-grid">
+        <article class="card panel trend-panel">
+          <header class="panel-head">
+            <div>
+              <h2 id="trend-heading">每日用量</h2>
+              <p id="chart-caption" class="panel-sub"></p>
+            </div>
+            <div class="panel-controls">
+              <button id="ma-toggle" class="mini-toggle" type="button" aria-pressed="true" title="显示或隐藏趋势均线">均线</button>
+              <div class="segmented small" role="group" aria-label="图表指标">
+                <button data-metric="tokens" class="seg-btn active" type="button" aria-pressed="true">Token</button>
+                <button data-metric="cost" class="seg-btn" type="button" aria-pressed="false">USD</button>
+              </div>
+            </div>
+          </header>
+          <div class="chart-wrap">
+            <canvas id="chart" tabindex="0" aria-label="每日用量柱状图，支持左右方向键逐日查看"></canvas>
+            <div class="chart-tip" id="chart-tip" hidden></div>
+          </div>
+          <div class="chart-legend">
+            <span id="legend-codex"><i class="dot codex"></i>Codex</span>
+            <span id="legend-agy"><i class="dot agy"></i>Antigravity</span>
+            <span id="legend-ma" class="legend-ma"><i class="line-ma"></i>趋势均线</span>
+          </div>
+        </article>
+
+        <article class="card panel dist-panel">
+          <header class="panel-head">
+            <div>
+              <h2 id="dist-title">来源分布</h2>
+              <p class="panel-sub" id="dist-sub">按总 Token 占比</p>
+            </div>
+          </header>
+          <div class="donut-layout">
+            <div class="donut-wrap">
+              <svg viewBox="0 0 120 120" class="donut-svg" id="donut-svg" role="img" aria-label="用量占比环形图"></svg>
+              <div class="donut-center">
+                <strong id="donut-value" class="mono">—</strong>
+                <small id="donut-label">总 Token</small>
+              </div>
+            </div>
+            <div id="source-composition" class="dist-list"></div>
+          </div>
+          <div class="health-strip" id="source-health"></div>
+        </article>
+      </section>
+
+      <section class="card panel table-panel">
+        <header class="panel-head">
+          <div>
+            <h2 id="table-title">模型明细</h2>
+            <p id="table-subtitle" class="panel-sub">同一模型的思考档位与路由变体已合并</p>
+          </div>
+          <div class="table-controls">
+            <label class="search-wrap" aria-label="搜索明细">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+              <input id="search" type="search" placeholder="搜索模型">
+            </label>
+            <button id="export" class="ghost-btn with-icon" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
+              <span>导出 CSV</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th id="entity-head" scope="col">模型</th>
+                <th scope="col" class="num"><button data-sort="tokens" type="button">总 Token<span class="sort-mark" aria-hidden="true"></span></button></th>
+                <th scope="col" class="num"><button data-sort="fresh" type="button">非缓存输入<span class="sort-mark" aria-hidden="true"></span></button></th>
+                <th scope="col" class="num"><button data-sort="cache" type="button">缓存读取<span class="sort-mark" aria-hidden="true"></span></button></th>
+                <th scope="col" class="num"><button data-sort="output" type="button">输出<span class="sort-mark" aria-hidden="true"></span></button></th>
+                <th scope="col" class="num"><button data-sort="cost" type="button">估算 USD<span class="sort-mark" aria-hidden="true"></span></button></th>
+                <th scope="col" class="num"><button data-sort="latest" type="button">最近活动<span class="sort-mark" aria-hidden="true"></span></button></th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+
+        <div class="table-foot">
+          <span id="table-count" class="mono">0 条</span>
+          <div class="pager">
+            <button id="prev" class="ghost-btn" type="button">上一页</button>
+            <span id="page-number" class="mono">1 / 1</span>
+            <button id="next" class="ghost-btn" type="button">下一页</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>仅读取本机 Codex 与 Antigravity 计量数据 · 无外部网络上报 · 费用按标准 API 文本单价折算</span>
+      <span id="pricing-checked" class="mono"></span>
+    </footer>
+  </div>
+
+  <!-- Cost breakdown modal -->
+  <dialog id="cost-dialog" class="modal" aria-labelledby="cost-title">
+    <div class="modal-head">
+      <div>
+        <h2 id="cost-title">费用明细</h2>
+        <p id="cost-scope" class="panel-sub"></p>
+      </div>
+      <div class="modal-head-actions">
+        <button id="open-pricing-from-cost" class="ghost-btn" type="button">自定义单价</button>
+        <form method="dialog"><button class="icon-btn" type="submit" aria-label="关闭费用明细">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button></form>
+      </div>
+    </div>
+    <div class="modal-metrics">
+      <div class="modal-stat"><span>已计价金额</span><strong id="cost-amount" class="mono">—</strong></div>
+      <div class="modal-stat"><span>已计价 Token</span><strong id="cost-priced" class="mono">—</strong></div>
+      <div class="modal-stat"><span>缺价 Token</span><strong id="cost-unpriced" class="mono">—</strong></div>
+    </div>
+    <p id="cost-note" class="modal-note"></p>
+    <div id="cost-rates" class="rate-list"></div>
+  </dialog>
+
+  <!-- Theme studio modal -->
+  <dialog id="theme-dialog" class="modal modal-wide" aria-labelledby="theme-title">
+    <div class="modal-head">
+      <div>
+        <h2 id="theme-title">界面主题</h2>
+        <p class="panel-sub">五套纯 CSS/SVG 原创视觉方案，即时切换并自动记忆</p>
+      </div>
+      <form method="dialog"><button class="icon-btn" type="submit" aria-label="关闭主题选择">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button></form>
+    </div>
+    <div class="theme-grid" id="theme-grid" role="group" aria-label="选择界面主题"></div>
+    <p id="appearance-status" class="modal-note" role="status"></p>
+  </dialog>
+
+  <!-- Custom pricing overrides modal -->
+  <dialog id="pricing-dialog" class="modal" aria-labelledby="pricing-title">
+    <div class="modal-head">
+      <div>
+        <h2 id="pricing-title">自定义模型单价</h2>
+        <p class="panel-sub">单位：USD / 百万 Token，保存至本机 pricing-overrides.json 并即时重算</p>
+      </div>
+      <form method="dialog"><button class="icon-btn" type="submit" aria-label="关闭自定义单价">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button></form>
+    </div>
+    <form id="pricing-form" class="pricing-form">
+      <label class="field span-full"><span>模型名称（如 gemini-4-helium）</span>
+        <input id="ov-model" type="text" required placeholder="model-name" autocomplete="off">
+      </label>
+      <label class="field"><span>非缓存输入</span><input id="ov-fresh" type="number" step="any" min="0" placeholder="如 1.5"></label>
+      <label class="field"><span>缓存读取</span><input id="ov-read" type="number" step="any" min="0" placeholder="如 0.075"></label>
+      <label class="field"><span>缓存写入</span><input id="ov-write" type="number" step="any" min="0" placeholder="留空表示无"></label>
+      <label class="field"><span>输出（含推理）</span><input id="ov-output" type="number" step="any" min="0" placeholder="如 7.5"></label>
+      <div class="form-actions span-full">
+        <span id="pricing-status" class="form-status" role="status"></span>
+        <button type="submit" class="primary-btn">保存并重算</button>
+      </div>
+    </form>
+    <div class="override-list-wrap">
+      <h3>当前已配置覆盖</h3>
+      <div id="override-list" class="override-list"></div>
+    </div>
+  </dialog>
+</body>
+</html>

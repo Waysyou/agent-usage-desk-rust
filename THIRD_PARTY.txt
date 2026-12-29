@@ -1,0 +1,40 @@
+Agent Usage Desk (Rust) — Third-Party Notices
+
+This project is an independent Rust refactor of the local usage tracking logic
+from Agent Usage Desk (https://github.com/shushuyang231/agent-usage-desk),
+licensed under MITNC-1.0 (see LICENSE).
+
+All web dashboard UI files under ui/ (HTML, CSS, JavaScript, SVG, icon) are
+original and do NOT include any third-party character illustrations or artwork
+from upstream distributions.
+
+Antigravity metering metadata protobuf schema adapted from ccusage v20.0.51:
+https://github.com/ccusage/ccusage/tree/v20.0.51/rust/adapters/antigravity
+
+CCUSAGE LICENSE (MIT)
+
+MIT License
+
+Copyright (c) 2025 ryoppippi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Rust crate dependencies (axum, tokio, rusqlite/SQLite, zstd, serde, chrono,
+clap, regex, walkdir, url, etc.) retain their respective licenses as declared
+in Cargo.lock / crates.io.
